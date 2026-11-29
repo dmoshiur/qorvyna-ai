@@ -2,6 +2,11 @@
 
 Notable changes to QORVYNA. Newest first.
 
+## Android app: fix "QORVYNA hit a problem — Cannot read properties of undefined (reading 'map')"
+
+- After signing in, the app showed this error on every launch, and reloading didn't help. `/api/rpc` answers `ok(result ?? true)`, so `inspection_active` with no session (the normal case) returns `true` rather than `null`. The on-device inspection indicator treated `true` as an inspection, and building its notice read `true.scopes.map`. This only happens in the app: the website has no device fingerprint and never makes this call. It surfaced once the app's API calls started reaching the server.
+- The indicator now shows only a real inspection record (`isInspectionRequest`), and `inspectionNotice()` tolerates a record without scopes. Server behaviour is unchanged.
+
 ## Android app: native Google sign-in, and no blank screen after signing in
 
 - Blank screen after signing in. The app is served from `http://tauri.localhost`, so the shared frontend's relative `/api/*` calls never reached the backend: Tauri answered them with the bundled `index.html`. The family mirror banner then read a field of that reply, threw, and with no error boundary the whole screen unmounted. Backend calls now go through Tauri's HTTP plugin (`src/native/api-transport.ts`, scoped to the backend origin in `src-tauri/capabilities/default.json`). Like the server's other native clients, these requests carry no `Origin` and send the signed-in user's Firebase ID token as a Bearer token. The website is unchanged.
