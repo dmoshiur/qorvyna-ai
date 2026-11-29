@@ -24,6 +24,7 @@ import {
   STATUS_TEXT,
   formatCountdown,
   inspectionNotice,
+  isInspectionRequest,
   secondsRemaining,
   type InspectionRequest,
   type InspectionScope,
@@ -49,8 +50,10 @@ export function InspectionIndicator({ deviceId }: { deviceId?: string | null }) 
         setRequest(null);
         return;
       }
-      const active = await rpc<InspectionRequest | null>("inspection_active", { device_id: id });
-      setRequest(active ?? null);
+      const active = await rpc<unknown>("inspection_active", { device_id: id });
+      // No session comes back as `true` (the RPC envelope's empty result), not
+      // null — only a real record may be displayed.
+      setRequest(isInspectionRequest(active) ? active : null);
     } catch (cause) {
       // A session we cannot confirm must not be displayed as if it were active
       // — but it must also not be silently swallowed in the console only.

@@ -95,6 +95,17 @@ export type InspectionRequest = {
   stopped_by: string | null;
 };
 
+/**
+ * True only for a real inspection record. `/api/rpc` answers `true` when a
+ * handler returns nothing (`inspection_active` with no session — the normal
+ * case), so the device must not treat any truthy reply as an inspection.
+ */
+export function isInspectionRequest(value: unknown): value is InspectionRequest {
+  if (!value || typeof value !== "object") return false;
+  const row = value as Partial<Record<keyof InspectionRequest, unknown>>;
+  return typeof row.id === "string" && row.id.length > 0 && typeof row.status === "string" && Array.isArray(row.scopes);
+}
+
 /** Why the request was refused, in words the admin can act on. */
 export function validateRequest(input: {
   reason?: string;
@@ -118,7 +129,7 @@ export function validateRequest(input: {
 
 /** The notice shown on the device — the same words in every surface. */
 export function inspectionNotice(request: Pick<InspectionRequest, "admin_name" | "admin_email" | "reason" | "scopes" | "minutes">): string {
-  const scopes = request.scopes.map((scope) => SCOPE_LABELS[scope] ?? scope).join("; ");
+  const scopes = (Array.isArray(request.scopes) ? request.scopes : []).map((scope) => SCOPE_LABELS[scope] ?? scope).join("; ");
   return `${request.admin_name || request.admin_email || "A QORVYNA administrator"} is inspecting this device: ${scopes}. Reason: ${request.reason}. Limited to ${request.minutes} minutes. You can stop it at any time.`;
 }
 
