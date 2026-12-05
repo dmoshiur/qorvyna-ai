@@ -30,7 +30,7 @@ import {
   validateProviderKey,
   type ProviderType,
 } from "@/lib/ai/providers";
-import { keyHint as providerKeyHint } from "@/lib/ai/provider-types";
+import { canBeMainGateway, defaultGatewayModel, keyHint as providerKeyHint, sanitizeGatewayModel } from "@/lib/ai/provider-types";
 
 export type ProviderAccount = {
   id: string;
@@ -42,6 +42,10 @@ export type ProviderAccount = {
   source: "env" | "admin";
   key: string;
   enabled: boolean;
+  /** Chat model this account serves when it is the main gateway (admin accounts only). */
+  model?: string;
+  /** True when the administrator made this account the MAIN AI gateway. */
+  main?: boolean;
 };
 
 type Window = {
@@ -135,6 +139,19 @@ export function listAccounts(): ProviderAccount[] {
  */
 export function groqAccounts(): ProviderAccount[] {
   return listAccounts().filter((account) => account.provider === "groq");
+}
+
+/**
+ * The account the administrator made the MAIN AI gateway (e.g. Arena AI), or
+ * null when none is set, it is disabled, or it has no model to call. Only
+ * admin-registered accounts of a main-capable provider qualify.
+ */
+export function mainGatewayAccount(): ProviderAccount | null {
+  return (
+    listAccounts().find(
+      (account) => account.source === "admin" && account.main === true && account.enabled && canBeMainGateway(account.provider) && Boolean(account.model),
+    ) ?? null
+  );
 }
 
 function state(id: string): AccountState {
@@ -338,6 +355,12 @@ export type AccountStatus = {
   source: "env" | "admin";
   key_hint: string;
   enabled: boolean;
+  /** Chat model used when this account is the main gateway ("" = not applicable). */
+  model: string;
+  /** Whether this account is the MAIN AI gateway. */
+  main: boolean;
+  /** Whether this provider family can be promoted to the main gateway. */
+  can_be_main: boolean;
   state: "ready" | "rate_limited" | "paused" | "invalid" | "disabled";
   available_at: string | null;
   last_error: string | null;
@@ -382,6 +405,9 @@ export function accountStatuses(): AccountStatus[] {
       source: account.source,
       key_hint: providerKeyHint(account.key),
       enabled: account.enabled,
+      model: account.model ?? "",
+      main: account.main === true,
+      can_be_main: account.source === "admin" && canBeMainGateway(account.provider),
       state: status,
       available_at: until ? iso(until) : null,
       last_error: current.lastError,
@@ -421,13 +447,23 @@ export async function ensureAccounts(d: Db | null | undefined, force = false): P
       const snap = await d.collection(COLLECTION).get();
       const next: ProviderAccount[] = [];
       for (const doc of snap.docs) {
-        const data = doc.data() as { provider?: string; label?: string; base_url?: string; api_key_encrypted?: string; enabled?: boolean };
+        const data = doc.data() as { provider?: string; label?: string; base_url?: string; api_key_encrypted?: string; enabled?: boolean; model?: string; main?: boolean };
         const provider = providerInfo(String(data.provider ?? ""));
         if (!provider || !data.api_key_encrypted) continue;
         const key = secret(decryptSecret(data.api_key_encrypted));
         if (!key) continue; // encrypted with a secret this deployment no longer has
         const baseUrl = normalizeBaseUrl(String(data.base_url ?? "")) || provider.defaultBaseUrl;
-        next.push({ id: accountIdForKey(key), label: String(data.label ?? `${provider.label} account`).slice(0, 60), provider: provider.type, baseUrl, source: "admin", key, enabled: data.enabled !== false });
+        next.push({
+          id: accountIdForKey(key),
+          label: String(data.label ?? `${provider.label} account`).slice(0, 60),
+          provider: provider.type,
+          baseUrl,
+          source: "admin",
+          key,
+          enabled: data.enabled !== false,
+          model: sanitizeGatewayModel(data.model) || defaultGatewayModel(provider.type),
+          main: data.main === true && canBeMainGateway(provider.type),
+        });
       }
       adminAccounts = next;
       adminLoadedAt = Date.now();
@@ -453,6 +489,12 @@ export type StoredAccount = {
   key_hint: string;
   created_at: string | null;
   readable: boolean;
+  /** Chat model used when this account is the main gateway ("" = not applicable). */
+  model: string;
+  /** Whether this account is the MAIN AI gateway. */
+  main: boolean;
+  /** Whether this provider family can be promoted to the main gateway. */
+  can_be_main: boolean;
   /** Latest real provider test (null = this account has never been tested). */
   last_test_at: string | null;
   last_test_ok: boolean | null;
@@ -470,7 +512,7 @@ export async function listStoredAccounts(d: Db): Promise<StoredAccount[]> {
   return snap.docs.map((doc) => {
     const data = doc.data() as {
       provider?: string; label?: string; base_url?: string; enabled?: boolean; key_hint?: string; account_id?: string;
-      api_key_encrypted?: string; created_at?: { toDate?: () => Date };
+      api_key_encrypted?: string; created_at?: { toDate?: () => Date }; model?: string; main?: boolean;
       last_test_at?: { toDate?: () => Date } | string; last_test_ok?: boolean; last_test_status?: number | null;
       last_test_category?: string | null; last_test_detail?: string | null; last_test_model?: string | null;
       last_test_latency_ms?: number | null; last_ok_at?: { toDate?: () => Date } | string;
@@ -494,6 +536,9 @@ export async function listStoredAccounts(d: Db): Promise<StoredAccount[]> {
       key_hint: String(data.key_hint ?? ""),
       created_at: data.created_at?.toDate?.().toISOString() ?? null,
       readable: Boolean(data.api_key_encrypted && decryptSecret(data.api_key_encrypted)),
+      model: sanitizeGatewayModel(data.model) || defaultGatewayModel(provider),
+      main: data.main === true && canBeMainGateway(provider),
+      can_be_main: canBeMainGateway(provider),
       last_test_at: asIso(data.last_test_at),
       last_test_ok: typeof data.last_test_ok === "boolean" ? data.last_test_ok : null,
       last_test_status: typeof data.last_test_status === "number" ? data.last_test_status : null,
@@ -547,7 +592,7 @@ export async function recordStoredAccountVerification(
 /** Register a provider key. The key is encrypted before it is written and is never returned. */
 export async function addStoredAccount(
   d: Db,
-  input: { label: string; apiKey: string; addedBy: string; provider?: string; baseUrl?: string },
+  input: { label: string; apiKey: string; addedBy: string; provider?: string; baseUrl?: string; model?: string },
 ): Promise<{ doc_id: string; id: string }> {
   const provider = providerInfo(input.provider ?? "groq");
   if (!provider) throw new RpcError("INVALID_PROVIDER", 400, "That provider type is not supported.");
@@ -557,6 +602,9 @@ export async function addStoredAccount(
   if (!baseUrl || !/^https?:\/\//.test(baseUrl)) throw new RpcError("INVALID_PROVIDER_BASE_URL", 400, "The API base URL must be a valid http(s) address.");
   if (provider.baseUrlRequired && !input.baseUrl?.trim()) throw new RpcError("INVALID_PROVIDER_BASE_URL", 400, `${provider.label} needs an explicit API base URL.`);
   if (!canEncryptSecrets()) throw new RpcError("SECRET_STORAGE_UNAVAILABLE", 503, "Set PROVIDER_SECRET_KEY so keys can be stored encrypted.");
+  const rawModel = typeof input.model === "string" ? input.model.trim() : "";
+  const model = rawModel ? sanitizeGatewayModel(rawModel) : defaultGatewayModel(provider.type);
+  if (rawModel && !model) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "The model ID must be between 1 and 220 characters with no spaces.");
   const id = accountIdForKey(key);
   if (listAccounts().some((account) => account.id === id) || (await listStoredAccounts(d)).some((account) => account.id === id)) {
     throw new RpcError("ACCOUNT_EXISTS", 409, "This key is already connected.");
@@ -569,6 +617,8 @@ export async function addStoredAccount(
     key_hint: providerKeyHint(key),
     account_id: id,
     enabled: true,
+    ...(model ? { model } : {}),
+    main: false,
     added_by: input.addedBy,
     created_at: nowTs(),
     updated_at: nowTs(),
@@ -577,15 +627,53 @@ export async function addStoredAccount(
   return { doc_id: ref.id, id };
 }
 
-export async function updateStoredAccount(d: Db, docId: string, patch: { label?: string; enabled?: boolean }): Promise<void> {
+export async function updateStoredAccount(d: Db, docId: string, patch: { label?: string; enabled?: boolean; model?: string }): Promise<void> {
   const ref = d.collection(COLLECTION).doc(docId);
   const snap = await ref.get();
   if (!snap.exists || !snap.data()?.provider) throw new RpcError("NOT_FOUND", 404);
+  let model: string | undefined;
+  if (typeof patch.model === "string") {
+    model = patch.model.trim() ? sanitizeGatewayModel(patch.model) : defaultGatewayModel(String(snap.data()?.provider ?? ""));
+    if (!model) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "The model ID must be between 1 and 220 characters with no spaces.");
+  }
   await ref.set({
     ...(typeof patch.label === "string" ? { label: patch.label.trim().slice(0, 60) || "Provider account" } : {}),
     ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
+    ...(model !== undefined ? { model } : {}),
     updated_at: nowTs(),
   }, { merge: true });
+  await ensureAccounts(d, true);
+}
+
+/**
+ * Make one admin account the MAIN AI gateway (docId), or clear it (null).
+ * Exactly one account can be main: every other account's flag is cleared.
+ * Only providers listed in MAIN_GATEWAY_PROVIDERS (Arena AI) qualify.
+ */
+export async function setMainGateway(d: Db, docId: string | null): Promise<void> {
+  if (docId) {
+    const snap = await d.collection(COLLECTION).doc(docId).get();
+    const data = snap.data() as { provider?: string } | undefined;
+    if (!snap.exists || !data?.provider) throw new RpcError("NOT_FOUND", 404);
+    if (!canBeMainGateway(data.provider)) {
+      throw new RpcError("INVALID_PROVIDER", 400, `${providerInfo(data.provider)?.label ?? "This provider"} cannot be the main AI gateway.`);
+    }
+  }
+  const all = await d.collection(COLLECTION).get();
+  await Promise.all(
+    all.docs.map(async (doc) => {
+      const wantMain = doc.id === docId;
+      const isMain = (doc.data() as { main?: boolean }).main === true;
+      if (wantMain) {
+        // Promoting an account also enables it — a disabled main gateway would
+        // silently route nothing.
+        await d.collection(COLLECTION).doc(doc.id).set({ main: true, enabled: true, updated_at: nowTs() }, { merge: true });
+        return;
+      }
+      if (!isMain) return;
+      await d.collection(COLLECTION).doc(doc.id).set({ main: false, updated_at: nowTs() }, { merge: true });
+    }),
+  );
   await ensureAccounts(d, true);
 }
 

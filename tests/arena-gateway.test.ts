@@ -1,0 +1,205 @@
+// Arena AI as the MAIN AI gateway: the provider type, the admin "Make main"
+// action, and routing (main gateway first, existing providers as fallback).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeFakeFirestore } from "./helpers/test-db";
+import type { Db } from "../src/lib/firebase/admin";
+
+const fakeDb = makeFakeFirestore();
+const db = fakeDb as unknown as Db;
+let sessionUid: string | null = "actor-super";
+
+vi.mock("@/lib/firebase/admin", () => ({
+  adminDb: () => fakeDb,
+  nowTs: () => new Date(),
+  toTs: (v: unknown) => v,
+  adminConfigured: () => true,
+}));
+
+vi.mock("@/lib/firebase/session", () => ({
+  getSessionUser: async () => (sessionUid ? { uid: sessionUid, email: `${sessionUid}@matrix.test` } : null),
+}));
+
+const { POST } = await import("../src/app/api/rpc/route");
+const { addStoredAccount, ensureAccounts, listStoredAccounts, mainGatewayAccount, resetAccountsForTests, setMainGateway } = await import("../src/lib/ai/accounts");
+const { createAIRoutes, mainGatewayRoute, qorvynaModelRoute, qorvynaModelStatus } = await import("../src/lib/ai/config");
+const { probeProvider, validateProviderKey } = await import("../src/lib/ai/providers");
+const { ARENA_DEFAULT_BASE_URL, ARENA_DEFAULT_MODEL, PROVIDERS, canBeMainGateway } = await import("../src/lib/ai/provider-types");
+
+const SECRET = "2f9c1a77b0e4d5316a8c9f0e1b2d3c4a";
+const ARENA_KEY = "arena_" + "k".repeat(32);
+const OPENAI_KEY = "sk-" + "b".repeat(32);
+const GROQ_KEY = "gsk_" + "a".repeat(32);
+
+function col(name: string) {
+  return fakeDb.collection(name);
+}
+
+async function clearDb() {
+  for (const name of ["provider_accounts", "provider_models", "provider_account_status", "audit_logs", "admin_role_assignments"]) {
+    const snap = await col(name).get();
+    for (const doc of snap.docs) await col(name).doc(doc.id).delete();
+  }
+}
+
+async function callRpc(action: string, args: Record<string, unknown> = {}) {
+  const req = new Request("http://localhost/api/rpc", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+    body: JSON.stringify({ action, ...args }),
+  });
+  const res = await POST(req as never);
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+beforeEach(async () => {
+  process.env.PROVIDER_SECRET_KEY = SECRET;
+  vi.stubEnv("GROQ_API_KEY", "");
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "");
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "");
+  vi.stubEnv("GPT_OSS_API_KEY", "");
+  vi.stubEnv("GPT_OSS_BASE_URL", "");
+  resetAccountsForTests();
+  sessionUid = "actor-super";
+  await clearDb();
+  await col("admin_role_assignments").doc("actor-super").set({ role_id: "super_admin" });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("Arena AI provider type", () => {
+  it("is an OpenAI-compatible provider at api.arena.ai that can be the main gateway", () => {
+    expect(PROVIDERS.arena.defaultBaseUrl).toBe("https://api.arena.ai/v1");
+    expect(ARENA_DEFAULT_BASE_URL).toBe("https://api.arena.ai/v1");
+    expect(ARENA_DEFAULT_MODEL).toBe("coding-router-preview");
+    expect(canBeMainGateway("arena")).toBe(true);
+    expect(canBeMainGateway("openai")).toBe(false);
+    expect(canBeMainGateway("groq")).toBe(false);
+  });
+
+  it("validates key shape only (no fixed prefix) and rejects malformed keys", () => {
+    expect(validateProviderKey("arena", ARENA_KEY)).toBe(ARENA_KEY);
+    expect(validateProviderKey("arena", "short")).toBe("");
+    expect(validateProviderKey("arena", "has spaces in the key 1234567890")).toBe("");
+  });
+
+  it("probes GET /v1/models with a Bearer key", async () => {
+    const spy = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ data: [{ id: "coding-router-preview" }, { id: "some-direct-model" }] }), { status: 200 })));
+    vi.stubGlobal("fetch", spy);
+    const result = await probeProvider("arena", ARENA_DEFAULT_BASE_URL, ARENA_KEY);
+    expect(result.ok).toBe(true);
+    expect(result.models).toEqual(["coding-router-preview", "some-direct-model"]);
+    const [url, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.arena.ai/v1/models");
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${ARENA_KEY}`);
+  });
+});
+
+describe("main gateway storage", () => {
+  it("defaults the Arena model to coding-router-preview and stores a custom model exactly", async () => {
+    await addStoredAccount(db, { label: "Arena", apiKey: ARENA_KEY, addedBy: "actor-super", provider: "arena" });
+    const [stored] = await listStoredAccounts(db);
+    expect(stored.provider).toBe("arena");
+    expect(stored.model).toBe("coding-router-preview");
+    expect(stored.main).toBe(false);
+    expect(stored.can_be_main).toBe(true);
+    const raw = (await col("provider_accounts").get()).docs[0].data();
+    expect(JSON.stringify(raw)).not.toContain(ARENA_KEY);
+  });
+
+  it("only one account can be main, and non-Arena providers are refused", async () => {
+    const a = await addStoredAccount(db, { label: "Arena A", apiKey: ARENA_KEY, addedBy: "u", provider: "arena" });
+    const b = await addStoredAccount(db, { label: "Arena B", apiKey: "arena_" + "z".repeat(32), addedBy: "u", provider: "arena", model: "direct-model-1" });
+    const o = await addStoredAccount(db, { label: "OpenAI", apiKey: OPENAI_KEY, addedBy: "u", provider: "openai" });
+
+    await setMainGateway(db, a.doc_id);
+    expect(mainGatewayAccount()?.label).toBe("Arena A");
+    await setMainGateway(db, b.doc_id);
+    expect(mainGatewayAccount()?.label).toBe("Arena B");
+    expect((await listStoredAccounts(db)).filter((item) => item.main).map((item) => item.label)).toEqual(["Arena B"]);
+
+    await expect(setMainGateway(db, o.doc_id)).rejects.toMatchObject({ code: "INVALID_PROVIDER" });
+    await setMainGateway(db, null);
+    expect(mainGatewayAccount()).toBeNull();
+  });
+});
+
+describe("routing with a main gateway", () => {
+  it("puts Arena first and keeps Groq as fallback; clearing restores default routing", async () => {
+    vi.stubEnv("GROQ_API_KEY", GROQ_KEY);
+    const arena = await addStoredAccount(db, { label: "Arena", apiKey: ARENA_KEY, addedBy: "u", provider: "arena" });
+    expect(mainGatewayRoute()).toBeNull();
+    expect(qorvynaModelRoute()?.providerId).not.toBe("arena");
+
+    await setMainGateway(db, arena.doc_id);
+    const routes = createAIRoutes();
+    expect(routes[0]).toMatchObject({ providerId: "arena", model: "coding-router-preview", provider: "OpenAI" });
+    expect(routes.length).toBeGreaterThan(1);
+    expect(routes.slice(1).some((route) => route.providerId !== "arena")).toBe(true);
+    const status = qorvynaModelStatus();
+    expect(status).toMatchObject({ configured: true, provider_id: "arena", provider: "Arena AI", credential: "ADMIN_PROVIDER_ACCOUNT", endpoint: "https://api.arena.ai/v1" });
+
+    await setMainGateway(db, null);
+    expect(createAIRoutes()[0]?.providerId).not.toBe("arena");
+  });
+
+  it("sends chat to Arena's OpenAI-compatible endpoint with the admin key and model", async () => {
+    const arena = await addStoredAccount(db, { label: "Arena", apiKey: ARENA_KEY, addedBy: "u", provider: "arena", model: "direct-model-1" });
+    await setMainGateway(db, arena.doc_id);
+    const spy = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Hello from Arena" } }] }), { status: 200 })));
+    vi.stubGlobal("fetch", spy);
+    const route = mainGatewayRoute()!;
+    const response = await route.client.chat({ model: route.model, messages: [{ role: "user", content: "Hi" }] });
+    expect(response.content).toContain("Hello from Arena");
+    const [url, init] = spy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.arena.ai/v1/chat/completions");
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${ARENA_KEY}`);
+    expect(JSON.parse(String(init.body)).model).toBe("direct-model-1");
+  });
+
+  it("a disabled main gateway is skipped; promoting it again re-enables it", async () => {
+    const arena = await addStoredAccount(db, { label: "Arena", apiKey: ARENA_KEY, addedBy: "u", provider: "arena" });
+    await setMainGateway(db, arena.doc_id);
+    await col("provider_accounts").doc(arena.doc_id).set({ enabled: false }, { merge: true });
+    await ensureAccounts(db, true);
+    expect(mainGatewayRoute()).toBeNull();
+    await setMainGateway(db, arena.doc_id);
+    expect(mainGatewayRoute()?.providerId).toBe("arena");
+  });
+});
+
+describe("admin RPC", () => {
+  it("adds an Arena account, makes it main, edits the model and clears it", async () => {
+    const added = await callRpc("admin_provider_account_add", { provider: "arena", label: "Arena", api_key: ARENA_KEY, base_url: ARENA_DEFAULT_BASE_URL });
+    expect(added.status).toBe(200);
+    const docId = String((added.body.data as { doc_id?: string } | undefined)?.doc_id ?? added.body.doc_id);
+
+    const setMain = await callRpc("admin_provider_account_set_main", { doc_id: docId });
+    expect(setMain.status).toBe(200);
+    let list = await callRpc("admin_provider_accounts_list");
+    const payload = (list.body.data ?? list.body) as { stored: Array<{ doc_id: string; main: boolean; model: string }>; accounts: Array<{ main: boolean; can_be_main: boolean }> };
+    expect(payload.stored.find((item) => item.doc_id === docId)).toMatchObject({ main: true, model: "coding-router-preview" });
+    expect(payload.accounts[0]).toMatchObject({ main: true, can_be_main: true });
+
+    const badModel = await callRpc("admin_provider_account_update", { doc_id: docId, model: "has spaces" });
+    expect(badModel.status).toBe(400);
+    const update = await callRpc("admin_provider_account_update", { doc_id: docId, model: "direct-model-2" });
+    expect(update.status).toBe(200);
+    expect(mainGatewayRoute()?.model).toBe("direct-model-2");
+
+    const clear = await callRpc("admin_provider_account_set_main", { doc_id: null });
+    expect(clear.status).toBe(200);
+    list = await callRpc("admin_provider_accounts_list");
+    const cleared = (list.body.data ?? list.body) as { stored: Array<{ main: boolean }> };
+    expect(cleared.stored.every((item) => !item.main)).toBe(true);
+  });
+
+  it("requires the system.settings permission", async () => {
+    sessionUid = "plain-user";
+    const res = await callRpc("admin_provider_account_set_main", { doc_id: null });
+    expect(res.status).toBe(403);
+  });
+});

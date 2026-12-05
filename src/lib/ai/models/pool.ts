@@ -19,7 +19,7 @@ import {
   probeCloudflareCatalog,
   testCloudflareModel,
 } from "@/lib/ai/cloudflare";
-import { hostedProviderKey, qorvynaModelRoute, routeForModel, type AIRouteTarget } from "@/lib/ai/config";
+import { hostedProviderKey, mainGatewayRoute, qorvynaModelRoute, routeForModel, type AIRouteTarget } from "@/lib/ai/config";
 import {
   CLOUDFLARE_MODEL_KEY,
   DEFAULT_MODEL_KEY,
@@ -636,6 +636,11 @@ export async function resolvePool(
       return order[a.tier] - order[b.tier] || a.coordinatorRank - b.coordinatorRank;
     })
     .map((spec) => spec.key);
+  // The administrator's MAIN gateway (Admin → AI → Provider accounts →
+  // "Make main", e.g. Arena AI) leads automatic routing; the registry models
+  // stay behind it as fallback.
+  const main = mainGatewayRoute();
+  if (main) targets.push(main);
   for (const key of orderedKeys) {
     const route = routeFor(key);
     if (route) targets.push(route);

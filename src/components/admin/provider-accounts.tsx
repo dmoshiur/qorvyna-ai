@@ -11,6 +11,11 @@
 //      encrypted before storage and are only verified with a live catalog
 //      request when the admin tests them.
 //
+//      Arena AI (platform.arena.ai) can be connected too and promoted to the
+//      MAIN AI gateway with "Make main": every AI request then goes to Arena
+//      first and the existing providers stay as automatic fallback. The key is
+//      entered here — no environment variable is needed.
+//
 //   2. Models — the model IDs the administrator wants to expose for a given
 //      provider account. Model IDs are stored exactly as entered; the test
 //      action reports the provider's real catalog.
@@ -23,18 +28,20 @@ import { errorCodeOf } from "@/lib/admin-errors";
 import { Alert, Badge, Button, Card, Field, Input, Select, Spinner } from "@/components/ui";
 import { TimeOfDayText } from "@/components/local-time";
 import { cn } from "@/lib/utils";
-import { PROVIDERS, type ProviderType } from "@/lib/ai/provider-types";
+import { PROVIDERS, canBeMainGateway, defaultGatewayModel, type ProviderType } from "@/lib/ai/provider-types";
 
 type ModelWindow = { model: string; limit_requests: number | null; remaining_requests: number | null; limit_tokens: number | null; remaining_tokens: number | null; cooldown_until: string | null; observed_at: string | null };
 type Account = {
   id: string; label: string; provider: ProviderType; provider_label: string; base_url: string;
   source: "env" | "admin"; key_hint: string; enabled: boolean;
+  model: string; main: boolean; can_be_main: boolean;
   state: "ready" | "rate_limited" | "paused" | "invalid" | "disabled";
   available_at: string | null; last_error: string | null; last_error_at: string | null; last_ok_at: string | null;
   requests_last_minute: number; tokens_last_minute: number; requests_total: number; rotations_away: number; models: ModelWindow[];
 };
 type Stored = {
   doc_id: string; id: string; label: string; provider: ProviderType; provider_label: string; base_url: string; enabled: boolean; key_hint: string; created_at: string | null; readable: boolean;
+  model: string; main: boolean; can_be_main: boolean;
   last_test_at: string | null; last_test_ok: boolean | null; last_test_status: number | null; last_test_category: string | null;
   last_test_detail: string | null; last_test_model: string | null; last_test_latency_ms: number | null; last_ok_at: string | null;
 };
@@ -86,6 +93,7 @@ const PROVIDER_TONE: Record<string, string> = {
   openai: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700",
   anthropic: "border-orange-500/30 bg-orange-500/10 text-orange-700",
   google: "border-violet-500/30 bg-violet-500/10 text-violet-700",
+  arena: "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-700",
   openai_compatible: "border-indigo-500/30 bg-indigo-500/10 text-indigo-700",
 };
 
@@ -124,6 +132,7 @@ export function ProviderAccounts() {
   const [providerType, setProviderType] = useState<ProviderType>("groq");
   const [baseUrl, setBaseUrl] = useState(PROVIDERS.groq.defaultBaseUrl);
   const [apiKey, setApiKey] = useState("");
+  const [gatewayModel, setGatewayModel] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [probeResults, setProbeResults] = useState<Record<string, ProbeResult | null>>({});
   const [probeInline, setProbeInline] = useState<ProbeResult | null>(null);
@@ -161,7 +170,7 @@ export function ProviderAccounts() {
     setBusy(id);
     try {
       await rpc(action, payload);
-      if (action === "admin_provider_account_add") { setApiKey(""); setLabel(""); setProbeInline(null); }
+      if (action === "admin_provider_account_add") { setApiKey(""); setLabel(""); setGatewayModel(""); setProbeInline(null); }
       await load();
     } catch (cause) {
       setError(ERRORS[errorCodeOf(cause)] ?? "That change could not be saved.");
@@ -191,12 +200,43 @@ export function ProviderAccounts() {
   const storedById = useMemo(() => new Map(stored.map((item) => [item.id, item])), [stored]);
   const unreadable = (data?.stored ?? []).filter((item) => !item.readable);
   const modelsForSelected = (data?.models ?? {})[modelAccountId] ?? [];
+  const mainStored = stored.find((item) => item.main) ?? null;
+  const mainLive = accounts.find((item) => item.main) ?? null;
 
   if (!data && !error) return <span className="inline-status"><Spinner /> Loading…</span>;
 
   return (
     <div className="space-y-4">
       {error ? <Alert tone="danger">{error}</Alert> : null}
+
+      {/* ----------------------------- Main AI gateway ----------------------------- */}
+      <Card className="p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[14px] font-semibold text-ink">Main AI gateway</h3>
+          {mainStored ? (
+            <span className={cn("rounded-full border px-2 py-0.5 text-[10.5px] font-semibold", PROVIDER_TONE[mainStored.provider] ?? "border-border bg-surface-2 text-ink-3")}>{mainStored.provider_label}</span>
+          ) : (
+            <span className="rounded-full border border-border bg-surface-2 px-2 py-0.5 text-[10.5px] font-semibold text-ink-2">Default routing</span>
+          )}
+          {mainStored ? (
+            <Button className="ml-auto" variant="ghost" disabled={busy === "main-clear"} onClick={() => void act("main-clear", "admin_provider_account_set_main", { doc_id: null })}>
+              {busy === "main-clear" ? "Saving…" : "Use default routing"}
+            </Button>
+          ) : null}
+        </div>
+        {mainStored ? (
+          <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">
+            Every AI request goes to <span className="font-semibold text-ink">{mainStored.label}</span> first, using model{" "}
+            <span className="font-mono text-ink">{mainStored.model}</span>. Cloudflare Workers AI and Groq / GPT OSS stay as automatic fallback when it fails.
+            {!mainStored.enabled || (mainLive === null && mainStored.readable) ? <span className="mt-1 block text-warning">This account is disabled or not loaded yet, so default routing is used until it is enabled.</span> : null}
+            {!mainStored.readable ? <span className="mt-1 block text-danger">The stored key cannot be decrypted on this deployment, so default routing is used. Remove the account and add the key again.</span> : null}
+          </p>
+        ) : (
+          <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">
+            No main gateway is set — requests use the default routing (Cloudflare Workers AI when configured, then Groq / GPT OSS). Add an <span className="font-semibold text-ink">Arena AI</span> account below and choose <span className="font-semibold text-ink">Make main</span> to send all AI traffic through the Arena AI API.
+          </p>
+        )}
+      </Card>
 
       {/* --------------------------- Connected accounts --------------------------- */}
       <Card className="p-4 sm:p-5">
@@ -228,6 +268,7 @@ export function ProviderAccounts() {
                     <span className={cn("rounded-full border px-2 py-0.5 text-[10.5px] font-semibold", PROVIDER_TONE[account.provider] ?? "border-border bg-surface-2 text-ink-3")}>{account.provider_label}</span>
                     <span className="min-w-0 truncate text-[13px] font-semibold text-ink">{account.label}</span>
                     <span className="font-mono text-[11px] text-ink-3">{account.key_hint}</span>
+                    {storedAccount?.main ? <span className="rounded-full border border-accent/40 bg-accent-soft px-2 py-0.5 text-[10.5px] font-semibold text-accent">Main gateway</span> : null}
                     <span className="rounded-full border border-border bg-surface-2 px-2 py-0.5 text-[10.5px] font-semibold text-ink-2">Configured</span>
                     {verification ? <span className={cn("rounded-full border px-2 py-0.5 text-[10.5px] font-semibold", verification.tone)}>{verification.label}</span> : null}
                     {testing ? (
@@ -239,6 +280,15 @@ export function ProviderAccounts() {
                     {account.source === "admin" ? (
                       <span className="ml-auto flex flex-wrap gap-1.5">
                         <Button variant="ghost" disabled={busy === account.id} onClick={() => void runProbe(`probe-${account.id}`, "admin_provider_account_test", { doc_id: storedAccount?.doc_id ?? "" })}>Test</Button>
+                        {storedAccount?.can_be_main ? (
+                          <Button
+                            variant={storedAccount.main ? "ghost" : "primary"}
+                            disabled={busy === account.id}
+                            onClick={() => void act(account.id, "admin_provider_account_set_main", { doc_id: storedAccount.main ? null : storedAccount.doc_id })}
+                          >
+                            {storedAccount.main ? "Remove as main" : "Make main"}
+                          </Button>
+                        ) : null}
                         {storedAccount ? (
                           <>
                             <Button variant="ghost" disabled={busy === account.id} onClick={() => void act(account.id, "admin_provider_account_update", { doc_id: storedAccount.doc_id, enabled: !storedAccount.enabled })}>
@@ -255,6 +305,15 @@ export function ProviderAccounts() {
                       <span className="font-mono truncate">Base: <span className="text-ink-2">{account.base_url}</span></span>
                       {account.last_error ? <span className="text-warning">{account.last_error}</span> : null}
                     </div>
+                  ) : null}
+                  {storedAccount?.can_be_main ? (
+                    <GatewayModelEditor
+                      key={`${storedAccount.doc_id}:${storedAccount.model}`}
+                      current={storedAccount.model}
+                      fallback={defaultGatewayModel(storedAccount.provider)}
+                      busy={busy === account.id}
+                      onSave={(model) => void act(account.id, "admin_provider_account_update", { doc_id: storedAccount.doc_id, model })}
+                    />
                   ) : null}
                   {storedAccount ? (
                     <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px] sm:grid-cols-4">
@@ -307,7 +366,7 @@ export function ProviderAccounts() {
       <Card className="p-4 sm:p-5">
         <h3 className="text-[14px] font-semibold text-ink">Add a provider account</h3>
         <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">
-          Connect another Groq key (their quotas rotate together), or a credential for OpenAI, Anthropic, Google or any OpenAI-compatible endpoint. The key is encrypted before it is stored and is never shown again.
+          Connect another Groq key (their quotas rotate together), or a credential for OpenAI, Anthropic, Google, Arena AI or any OpenAI-compatible endpoint. The key is encrypted before it is stored and is never shown again. An Arena AI account can then be made the main AI gateway.
         </p>
         {data && !data.can_store ? (
           <div className="mt-3"><Alert tone="warning">{ERRORS.SECRET_STORAGE_UNAVAILABLE}</Alert></div>
@@ -315,7 +374,7 @@ export function ProviderAccounts() {
           <>
             <form
               className="mt-3 grid gap-3 sm:grid-cols-2"
-              onSubmit={(event) => { event.preventDefault(); void act("new", "admin_provider_account_add", { label, provider: providerType, base_url: baseUrl, api_key: apiKey }); }}
+              onSubmit={(event) => { event.preventDefault(); void act("new", "admin_provider_account_add", { label, provider: providerType, base_url: baseUrl, api_key: apiKey, ...(canBeMainGateway(providerType) ? { model: gatewayModel } : {}) }); }}
             >
               <Field label="Provider" htmlFor="provider-account-provider">
                 <Select id="provider-account-provider" value={providerType} onChange={(event) => { setProviderType(event.target.value as ProviderType); setProbeInline(null); }}>
@@ -333,6 +392,15 @@ export function ProviderAccounts() {
               <Field label="API key" htmlFor="provider-account-key" hint={`Encrypted before it is stored. ${provider.keyHint}.`}>
                 <Input id="provider-account-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={provider.keyHint} />
               </Field>
+              {canBeMainGateway(providerType) ? (
+                <Field
+                  label="Chat model"
+                  htmlFor="provider-account-model"
+                  hint={`Used when this account is the main gateway. Leave empty for ${defaultGatewayModel(providerType)} (Arena Router picks a model per request), or enter a direct model ID from “Test connection”.`}
+                >
+                  <Input id="provider-account-model" value={gatewayModel} onChange={(event) => setGatewayModel(event.target.value)} placeholder={defaultGatewayModel(providerType)} maxLength={220} />
+                </Field>
+              ) : null}
               <div className="flex items-end gap-2 sm:col-span-2">
                 <Button type="submit" disabled={busy === "new" || apiKey.trim().length < 20}>{busy === "new" ? "Saving…" : "Add account"}</Button>
                 <Button type="button" variant="ghost" disabled={busy === "probe-new" || apiKey.trim().length < 20} onClick={() => void runProbe("probe-new", "admin_provider_account_test", { provider: providerType, base_url: baseUrl, api_key: apiKey })}>
@@ -422,6 +490,24 @@ export function ProviderAccounts() {
         )}
       </Card>
     </div>
+  );
+}
+
+/** Inline editor for the chat model a main-capable gateway (Arena AI) calls. */
+function GatewayModelEditor({ current, fallback, busy, onSave }: { current: string; fallback: string; busy: boolean; onSave: (model: string) => void }) {
+  const [value, setValue] = useState(current);
+  const dirty = value.trim() !== current;
+  return (
+    <form
+      className="mt-2.5 flex flex-wrap items-end gap-2"
+      onSubmit={(event) => { event.preventDefault(); if (dirty) onSave(value.trim()); }}
+    >
+      <label className="min-w-0 flex-1 text-[11.5px] text-ink-3" htmlFor={`gateway-model-${current}`}>
+        Chat model (main gateway)
+        <Input id={`gateway-model-${current}`} className="mt-1 font-mono" value={value} onChange={(event) => setValue(event.target.value)} placeholder={fallback} maxLength={220} />
+      </label>
+      <Button type="submit" variant="ghost" disabled={busy || !dirty}>Save model</Button>
+    </form>
   );
 }
 
