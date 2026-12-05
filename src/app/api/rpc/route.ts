@@ -863,7 +863,7 @@ const ACTIONS: Record<string, Handler> = {
     if (stored) {
       const account = await providerAccounts.storedAccountCredentials(d, stored);
       if (!account) throw new RpcError("NOT_FOUND", 404);
-      const result = await probeProvider(account.provider, account.baseUrl, account.key);
+      const result = await probeProvider(account.provider, account.baseUrl, account.key, { model: account.model });
       // Persist the verification outcome on the account document (never the
       // credential) so Configured ≠ Verified is visible across restarts.
       const testedAt = new Date().toISOString();
@@ -881,7 +881,7 @@ const ACTIONS: Record<string, Handler> = {
     }
     const provider = providerInfo(str(b.provider, "groq"));
     if (!provider) throw new RpcError("INVALID_PROVIDER", 400, "That provider type is not supported.");
-    const result = await probeProvider(provider.type, str(b.base_url, provider.defaultBaseUrl), typeof b.api_key === "string" ? b.api_key : "");
+    const result = await probeProvider(provider.type, str(b.base_url, provider.defaultBaseUrl), typeof b.api_key === "string" ? b.api_key : "", { model: typeof b.model === "string" ? b.model : "" });
     return { provider: provider.type, provider_label: provider.label, checked_at: new Date().toISOString(), ...result };
   },
   admin_provider_account_update: async (d, u, b) => {

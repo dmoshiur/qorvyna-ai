@@ -386,7 +386,7 @@ export function ProviderAccounts() {
               <Field label="Name" htmlFor="provider-account-label" hint={provider.description}>
                 <Input id="provider-account-label" value={label} onChange={(event) => setLabel(event.target.value)} placeholder={`${provider.label} account`} maxLength={60} />
               </Field>
-              <Field label="API base URL" htmlFor="provider-account-base" hint={provider.baseUrlRequired ? "Required for a custom OpenAI-compatible endpoint." : "Defaults to the provider's official API. Change it to use a gateway or self-hosted server."}>
+              <Field label="API base URL" htmlFor="provider-account-base" hint={provider.baseUrlRequired ? "Required for a custom OpenAI-compatible endpoint." : providerType === "arena" ? "Use https://api.arena.ai/v1 (the OpenAI-compatible API). https://api.arena.ai is corrected to /v1 automatically." : "Defaults to the provider's official API. Change it to use a gateway or self-hosted server."}>
                 <Input id="provider-account-base" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} placeholder={provider.defaultBaseUrl} />
               </Field>
               <Field label="API key" htmlFor="provider-account-key" hint={`Encrypted before it is stored. ${provider.keyHint}.`}>
@@ -403,7 +403,7 @@ export function ProviderAccounts() {
               ) : null}
               <div className="flex items-end gap-2 sm:col-span-2">
                 <Button type="submit" disabled={busy === "new" || apiKey.trim().length < 20}>{busy === "new" ? "Saving…" : "Add account"}</Button>
-                <Button type="button" variant="ghost" disabled={busy === "probe-new" || apiKey.trim().length < 20} onClick={() => void runProbe("probe-new", "admin_provider_account_test", { provider: providerType, base_url: baseUrl, api_key: apiKey })}>
+                <Button type="button" variant="ghost" disabled={busy === "probe-new" || apiKey.trim().length < 20} onClick={() => void runProbe("probe-new", "admin_provider_account_test", { provider: providerType, base_url: baseUrl, api_key: apiKey, ...(canBeMainGateway(providerType) ? { model: gatewayModel } : {}) })}>
                   {busy === "probe-new" ? "Checking…" : "Test connection"}
                 </Button>
               </div>
