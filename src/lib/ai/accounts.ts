@@ -25,12 +25,11 @@ import { nowTs } from "@/lib/firebase/admin";
 import { canEncryptSecrets, decryptSecret, encryptSecret } from "@/lib/ai/image/config";
 import { RpcError } from "@/lib/server/errors";
 import {
-  normalizeBaseUrl,
   providerInfo,
   validateProviderKey,
   type ProviderType,
 } from "@/lib/ai/providers";
-import { canBeMainGateway, defaultGatewayModel, keyHint as providerKeyHint, sanitizeGatewayModel } from "@/lib/ai/provider-types";
+import { canBeMainGateway, defaultGatewayModel, keyHint as providerKeyHint, normalizeProviderBaseUrl, sanitizeGatewayModel } from "@/lib/ai/provider-types";
 
 export type ProviderAccount = {
   id: string;
@@ -452,7 +451,7 @@ export async function ensureAccounts(d: Db | null | undefined, force = false): P
         if (!provider || !data.api_key_encrypted) continue;
         const key = secret(decryptSecret(data.api_key_encrypted));
         if (!key) continue; // encrypted with a secret this deployment no longer has
-        const baseUrl = normalizeBaseUrl(String(data.base_url ?? "")) || provider.defaultBaseUrl;
+        const baseUrl = normalizeProviderBaseUrl(provider.type, String(data.base_url ?? "")) || provider.defaultBaseUrl;
         next.push({
           id: accountIdForKey(key),
           label: String(data.label ?? `${provider.label} account`).slice(0, 60),
@@ -518,7 +517,7 @@ export async function listStoredAccounts(d: Db): Promise<StoredAccount[]> {
       last_test_latency_ms?: number | null; last_ok_at?: { toDate?: () => Date } | string;
     };
     const provider = providerInfo(String(data.provider ?? ""))?.type ?? "groq";
-    const baseUrl = String(data.base_url ?? "");
+    const baseUrl = normalizeProviderBaseUrl(provider, String(data.base_url ?? ""));
     const asIso = (value: { toDate?: () => Date } | string | Date | undefined): string | null => {
       if (!value) return null;
       if (typeof value === "string") return value;
@@ -598,7 +597,7 @@ export async function addStoredAccount(
   if (!provider) throw new RpcError("INVALID_PROVIDER", 400, "That provider type is not supported.");
   const key = validateProviderKey(provider.type, input.apiKey);
   if (!key) throw new RpcError("INVALID_API_KEY", 400, `That does not look like a ${provider.label} API key (${provider.keyHint}).`);
-  const baseUrl = input.baseUrl?.trim() ? normalizeBaseUrl(input.baseUrl) : provider.defaultBaseUrl;
+  const baseUrl = input.baseUrl?.trim() ? normalizeProviderBaseUrl(provider.type, input.baseUrl) : provider.defaultBaseUrl;
   if (!baseUrl || !/^https?:\/\//.test(baseUrl)) throw new RpcError("INVALID_PROVIDER_BASE_URL", 400, "The API base URL must be a valid http(s) address.");
   if (provider.baseUrlRequired && !input.baseUrl?.trim()) throw new RpcError("INVALID_PROVIDER_BASE_URL", 400, `${provider.label} needs an explicit API base URL.`);
   if (!canEncryptSecrets()) throw new RpcError("SECRET_STORAGE_UNAVAILABLE", 503, "Set PROVIDER_SECRET_KEY so keys can be stored encrypted.");
@@ -689,7 +688,7 @@ export async function removeStoredAccount(d: Db, docId: string): Promise<void> {
  * Decrypt a stored account's credential for server-side use only (the admin
  * "test" action). The key never leaves this server process.
  */
-export async function storedAccountCredentials(d: Db, docId: string): Promise<{ provider: ProviderType; baseUrl: string; key: string } | null> {
+export async function storedAccountCredentials(d: Db, docId: string): Promise<{ provider: ProviderType; baseUrl: string; key: string; model: string } | null> {
   const ref = d.collection(COLLECTION).doc(docId);
   const snap = await ref.get();
   if (!snap.exists) return null;
@@ -698,7 +697,7 @@ export async function storedAccountCredentials(d: Db, docId: string): Promise<{ 
   if (!provider || !data?.api_key_encrypted) return null;
   const key = secret(decryptSecret(data.api_key_encrypted));
   if (!key) return null;
-  return { provider: provider.type, baseUrl: normalizeBaseUrl(String(data.base_url ?? "")) || provider.defaultBaseUrl, key };
+  return { provider: provider.type, baseUrl: normalizeProviderBaseUrl(provider.type, String(data.base_url ?? "")) || provider.defaultBaseUrl, key, model: sanitizeGatewayModel((data as { model?: string }).model) || defaultGatewayModel(provider.type) };
 }
 
 /** Persist the current health picture so it survives a restart and is visible to admins. */

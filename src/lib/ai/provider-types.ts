@@ -134,6 +134,31 @@ export function normalizeBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
 
+/**
+ * Provider-aware base URL normalization. Arena publishes TWO base URLs:
+ * `https://api.arena.ai` is the Anthropic-format root, while the
+ * OpenAI-compatible API QORVYNA calls lives at `https://api.arena.ai/v1`.
+ * Saving the root (or a full `/chat/completions` URL) made every request hit
+ * a non-existent path (`/models`, `/chat/completions`) and Arena answered
+ * HTTP 400 — so the Arena host is always mapped to its `/v1` API.
+ */
+export function normalizeProviderBaseUrl(type: string, value: string): string {
+  const base = normalizeBaseUrl(value);
+  if (type !== "arena" || !base) return base;
+  try {
+    const url = new URL(base);
+    if (url.hostname.toLowerCase() !== "api.arena.ai") return base;
+    const path = url.pathname
+      .replace(/\/+$/, "")
+      .replace(/\/(chat\/completions|completions|responses|messages|models)$/i, "")
+      .replace(/^\/anthropic(?=\/|$)/i, "")
+      .replace(/\/+$/, "");
+    return path === "" || path === "/v1" ? `${url.origin}/v1` : `${url.origin}${path}`;
+  } catch {
+    return base;
+  }
+}
+
 /** Last four characters of a key — the only form ever shown after storage. */
 export function keyHint(key: string): string {
   return `…${key.slice(-4)}`;

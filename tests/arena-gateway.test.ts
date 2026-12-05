@@ -24,7 +24,7 @@ const { POST } = await import("../src/app/api/rpc/route");
 const { addStoredAccount, ensureAccounts, listStoredAccounts, mainGatewayAccount, resetAccountsForTests, setMainGateway } = await import("../src/lib/ai/accounts");
 const { createAIRoutes, mainGatewayRoute, qorvynaModelRoute, qorvynaModelStatus } = await import("../src/lib/ai/config");
 const { probeProvider, validateProviderKey } = await import("../src/lib/ai/providers");
-const { ARENA_DEFAULT_BASE_URL, ARENA_DEFAULT_MODEL, PROVIDERS, canBeMainGateway } = await import("../src/lib/ai/provider-types");
+const { ARENA_DEFAULT_BASE_URL, ARENA_DEFAULT_MODEL, PROVIDERS, canBeMainGateway, normalizeProviderBaseUrl } = await import("../src/lib/ai/provider-types");
 
 const SECRET = "2f9c1a77b0e4d5316a8c9f0e1b2d3c4a";
 const ARENA_KEY = "arena_" + "k".repeat(32);
@@ -168,6 +168,67 @@ describe("routing with a main gateway", () => {
     expect(mainGatewayRoute()).toBeNull();
     await setMainGateway(db, arena.doc_id);
     expect(mainGatewayRoute()?.providerId).toBe("arena");
+  });
+});
+
+describe("Arena base URL without /v1 (HTTP 400 regression)", () => {
+  it("maps the Anthropic-format root and full endpoint URLs to the /v1 API", () => {
+    expect(normalizeProviderBaseUrl("arena", "https://api.arena.ai")).toBe("https://api.arena.ai/v1");
+    expect(normalizeProviderBaseUrl("arena", "https://api.arena.ai/")).toBe("https://api.arena.ai/v1");
+    expect(normalizeProviderBaseUrl("arena", "https://api.arena.ai/v1/")).toBe("https://api.arena.ai/v1");
+    expect(normalizeProviderBaseUrl("arena", "https://api.arena.ai/v1/chat/completions")).toBe("https://api.arena.ai/v1");
+    expect(normalizeProviderBaseUrl("arena", "https://api.arena.ai/anthropic/v1/messages")).toBe("https://api.arena.ai/v1");
+    // Other hosts / providers are untouched.
+    expect(normalizeProviderBaseUrl("arena", "https://my-proxy.example.com/api")).toBe("https://my-proxy.example.com/api");
+    expect(normalizeProviderBaseUrl("openai_compatible", "https://api.arena.ai")).toBe("https://api.arena.ai");
+  });
+
+  it("an account saved as https://api.arena.ai probes and routes via /v1", async () => {
+    const spy = vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith("/models")
+          ? new Response(JSON.stringify({ data: [{ id: "gpt-6.1-sol" }] }), { status: 200 })
+          : new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "OK" } }] }), { status: 200 }),
+      ),
+    );
+    vi.stubGlobal("fetch", spy);
+    const added = await callRpc("admin_provider_account_add", { provider: "arena", label: "arena ai", api_key: ARENA_KEY, base_url: "https://api.arena.ai", model: "gpt-6.1-sol" });
+    const docId = String((added.body.data as { doc_id?: string } | undefined)?.doc_id ?? added.body.doc_id);
+    const [stored] = await listStoredAccounts(db);
+    expect(stored.base_url).toBe("https://api.arena.ai/v1");
+
+    const test = await callRpc("admin_provider_account_test", { doc_id: docId });
+    const result = (test.body.data ?? test.body) as { ok: boolean; model_used: string | null };
+    expect(result).toMatchObject({ ok: true, model_used: "gpt-6.1-sol" });
+    const urls = spy.mock.calls.map(([url]) => url);
+    expect(urls).toEqual(["https://api.arena.ai/v1/models", "https://api.arena.ai/v1/chat/completions"]);
+    expect(JSON.parse(String((spy.mock.calls[1] as unknown as [string, RequestInit])[1].body)).model).toBe("gpt-6.1-sol");
+
+    await setMainGateway(db, docId);
+    expect(mainGatewayRoute()).toMatchObject({ model: "gpt-6.1-sol" });
+  });
+
+  it("an older record still stored without /v1 is corrected when loaded", async () => {
+    const added = await addStoredAccount(db, { label: "Arena", apiKey: ARENA_KEY, addedBy: "u", provider: "arena" });
+    await col("provider_accounts").doc(added.doc_id).set({ base_url: "https://api.arena.ai" }, { merge: true });
+    await setMainGateway(db, added.doc_id);
+    expect(mainGatewayAccount()?.baseUrl).toBe("https://api.arena.ai/v1");
+  });
+
+  it("reports Arena's own error text and flags a model the key cannot use", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) =>
+      Promise.resolve(
+        url.endsWith("/models")
+          ? new Response(JSON.stringify({ data: [{ id: "coding-router-preview" }] }), { status: 200 })
+          : new Response(JSON.stringify({ error: { message: "Unknown model: not-a-model" } }), { status: 400 }),
+      ),
+    ));
+    const result = await probeProvider("arena", "https://api.arena.ai", ARENA_KEY, { model: "not-a-model" });
+    expect(result.ok).toBe(false);
+    expect(result.category).toBe("model_not_found");
+    expect(result.error).toContain("Unknown model: not-a-model");
+    expect(result.error).toContain("not in this key's model list");
+    expect(result.error).not.toContain(ARENA_KEY);
   });
 });
 

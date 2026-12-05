@@ -2,6 +2,11 @@
 
 Notable changes to QORVYNA. Newest first.
 
+## Arena AI: fix "Invalid request (HTTP 400)" when testing an account
+
+- An Arena account saved with `https://api.arena.ai` (Arena's Anthropic-format root) sent requests to `/models` and `/chat/completions`, which don't exist there, so Arena answered HTTP 400. Arena hosts are now always mapped to the OpenAI-compatible `https://api.arena.ai/v1`. Accounts that were already saved are corrected when they load, so the key doesn't need to be re-added.
+- **Test** on an Arena account now also sends a real chat request with the saved chat model and shows Arena's own error text. If the key can't use that model, the test says so.
+
 ## Arena AI API as a selectable main AI gateway
 
 - New **Arena AI** provider type in Admin → AI → Provider accounts. It uses `https://api.arena.ai/v1` (OpenAI-compatible, Bearer key), and the key is entered in the admin panel and stored encrypted. No `.env` change is needed.

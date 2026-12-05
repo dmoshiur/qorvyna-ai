@@ -15,8 +15,9 @@ import { parseModelCatalog } from "@/lib/ai/model-catalog";
 import { sanitizeProviderDetail } from "@/lib/ai/provider-error";
 import { RpcError } from "@/lib/server/errors";
 import {
-  normalizeBaseUrl,
+  normalizeProviderBaseUrl,
   providerInfo,
+  sanitizeGatewayModel,
   type ProviderType,
 } from "@/lib/ai/provider-types";
 import { classifyGeminiStatus, geminiErrorFromException, geminiModelsUrl, geminiHeaders, parseGeminiError, verifyGeminiCredential, redactKey, type GeminiErrorCategory } from "@/lib/ai/gemini";
@@ -115,6 +116,11 @@ function basePath(base: string): string {
  *     byte-for-byte as stored; no Bearer header is ever sent, and no other
  *     model is substituted when the verification model fails.
  *
+ *   • Arena AI:          `GET {base}/models` (Bearer) and, when a chat model is
+ *     given, a real `POST {base}/chat/completions` with that model — the
+ *     exact request the main gateway sends. `https://api.arena.ai` is mapped
+ *     to its OpenAI-compatible `/v1` API first.
+ *
  * The response is parsed with the same catalog parser the gateway uses — no
  * model IDs are invented. Results never contain the credential.
  */
@@ -122,11 +128,12 @@ export async function probeProvider(
   type: string,
   baseUrl: string,
   apiKey: string,
+  options: { model?: string } = {},
 ): Promise<ProviderProbeResult> {
   const info = providerInfo(type);
   if (!info) return probeFailure("Unknown provider type.");
 
-  const base = normalizeBaseUrl(baseUrl);
+  const base = normalizeProviderBaseUrl(type, baseUrl);
   if (!base || !isHttpUrl(base)) {
     return probeFailure("The API base URL is not a valid http(s) address.");
   }
@@ -201,14 +208,15 @@ export async function probeProvider(
     const text = await response.text();
     if (!response.ok) {
       const classified = classifyHttpStatus(response.status, key);
+      const detail = text ? parseUpstreamDetail(text) : null;
       return {
         ok: false,
         models: [],
         status: response.status,
-        error: classified.error,
+        error: detail ? `${classified.error} Provider said: ${detail}` : classified.error,
         category: classified.category,
         verified: false,
-        detail: text ? parseUpstreamDetail(text) : null,
+        detail,
         model_used: null,
         latency_ms: null,
       };
@@ -222,6 +230,8 @@ export async function probeProvider(
     }
     const models = parseModelCatalog(payload).map((model) => model.id);
     if (!models.length) return probeFailure("The provider returned no usable model IDs.");
+    const chatModel = sanitizeGatewayModel(options.model);
+    if (type === "arena" && chatModel) return verifyChatModel(base, key, chatModel, models);
     return { ok: true, models, error: null, status: response.status, category: null, verified: true, detail: null, model_used: null, latency_ms: null };
   } catch (cause) {
     const isTimeout = cause instanceof DOMException && (cause.name === "TimeoutError" || cause.name === "AbortError");
@@ -238,6 +248,58 @@ export async function probeProvider(
       verified: false,
       detail: null,
       model_used: null,
+      latency_ms: null,
+    };
+  }
+}
+
+/**
+ * A real OpenAI-compatible chat completion with the configured model — proves
+ * the key can actually generate with it (catalog reads alone cannot). Used for
+ * Arena, where the main gateway sends exactly this request.
+ */
+async function verifyChatModel(base: string, key: string, model: string, models: string[]): Promise<ProviderProbeResult> {
+  const started = Date.now();
+  try {
+    const response = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with OK." }], max_tokens: 16, stream: false }),
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+      cache: "no-store",
+    });
+    const text = await response.text();
+    const latency = Math.max(1, Date.now() - started);
+    if (!response.ok) {
+      const classified = classifyHttpStatus(response.status, key);
+      const detail = text ? parseUpstreamDetail(text) : null;
+      const listed = models.some((id) => id.toLowerCase() === model.toLowerCase());
+      const hint = listed ? "" : ` The model “${model}” is not in this key's model list — pick one from “Test connection” or use coding-router-preview.`;
+      return {
+        ok: false,
+        models,
+        status: response.status,
+        error: `${classified.error}${detail ? ` Provider said: ${detail}` : ""}${hint}`,
+        category: listed ? classified.category : response.status === 400 || response.status === 404 ? "model_not_found" : classified.category,
+        verified: false,
+        detail,
+        model_used: model,
+        latency_ms: latency,
+      };
+    }
+    return { ok: true, models, error: null, status: response.status, category: null, verified: true, detail: null, model_used: model, latency_ms: latency };
+  } catch (cause) {
+    const isTimeout = cause instanceof DOMException && (cause.name === "TimeoutError" || cause.name === "AbortError");
+    return {
+      ok: false,
+      models,
+      status: null,
+      error: isTimeout ? "The chat test request timed out." : `Could not reach the provider: ${cause instanceof Error ? sanitizeProviderDetail(cause.message) : "network error"}`,
+      category: isTimeout ? "timeout" : "network",
+      verified: false,
+      detail: null,
+      model_used: model,
       latency_ms: null,
     };
   }
