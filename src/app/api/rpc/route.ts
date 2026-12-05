@@ -851,6 +851,7 @@ const ACTIONS: Record<string, Handler> = {
       addedBy: u.uid,
       provider: provider.type,
       baseUrl: typeof b.base_url === "string" ? b.base_url : "",
+      model: typeof b.model === "string" ? b.model : "",
     });
     await rpc.logAudit(d, u.uid, "provider_account_added", "provider_accounts", result.doc_id, "", { provider: provider.type, account: result.id });
     return result;
@@ -886,9 +887,28 @@ const ACTIONS: Record<string, Handler> = {
   admin_provider_account_update: async (d, u, b) => {
     if (!(await rpc.hasPermission(d, u.uid, "system.settings"))) throw new RpcError("PERMISSION_DENIED", 403);
     const docId = z.string().min(1).max(128).parse(b.doc_id);
-    await providerAccounts.updateStoredAccount(d, docId, { label: typeof b.label === "string" ? b.label : undefined, enabled: typeof b.enabled === "boolean" ? b.enabled : undefined });
-    await rpc.logAudit(d, u.uid, "provider_account_updated", "provider_accounts", docId, "", { enabled: typeof b.enabled === "boolean" ? b.enabled : null });
+    await providerAccounts.updateStoredAccount(d, docId, {
+      label: typeof b.label === "string" ? b.label : undefined,
+      enabled: typeof b.enabled === "boolean" ? b.enabled : undefined,
+      model: typeof b.model === "string" ? b.model : undefined,
+    });
+    await rpc.logAudit(d, u.uid, "provider_account_updated", "provider_accounts", docId, "", {
+      enabled: typeof b.enabled === "boolean" ? b.enabled : null,
+      model: typeof b.model === "string" ? b.model.trim().slice(0, 220) : null,
+    });
     return { ok: true };
+  },
+  /**
+   * Make an account (Arena AI) the MAIN AI gateway, or clear it with
+   * `doc_id: null`. When set, every AI request goes to it first; the existing
+   * providers remain automatic fallback.
+   */
+  admin_provider_account_set_main: async (d, u, b) => {
+    if (!(await rpc.hasPermission(d, u.uid, "system.settings"))) throw new RpcError("PERMISSION_DENIED", 403);
+    const docId = b.doc_id === null || b.doc_id === "" ? null : z.string().min(1).max(128).parse(b.doc_id);
+    await providerAccounts.setMainGateway(d, docId);
+    await rpc.logAudit(d, u.uid, docId ? "provider_account_set_main" : "provider_account_cleared_main", "provider_accounts", docId ?? "", "", {});
+    return { ok: true, main: docId };
   },
   admin_provider_account_remove: async (d, u, b) => {
     if (!(await rpc.hasPermission(d, u.uid, "system.settings"))) throw new RpcError("PERMISSION_DENIED", 403);

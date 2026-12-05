@@ -8,9 +8,41 @@
 // =============================================================================
 
 /** The provider families the admin panel can connect. */
-export type ProviderType = "groq" | "openai" | "anthropic" | "google" | "openai_compatible";
+export type ProviderType = "groq" | "openai" | "anthropic" | "google" | "arena" | "openai_compatible";
 
-export const PROVIDER_TYPES: readonly ProviderType[] = ["groq", "openai", "anthropic", "google", "openai_compatible"];
+export const PROVIDER_TYPES: readonly ProviderType[] = ["groq", "openai", "anthropic", "google", "arena", "openai_compatible"];
+
+/**
+ * Arena AI API (platform.arena.ai). OpenAI-compatible at https://api.arena.ai/v1
+ * with `Authorization: Bearer <key>`. `coding-router-preview` lets Arena Router
+ * pick a model per request; any direct model ID from GET /v1/models can be used
+ * instead (direct models need paid or promotional funds on the Arena workspace).
+ */
+export const ARENA_DEFAULT_BASE_URL = "https://api.arena.ai/v1";
+export const ARENA_DEFAULT_MODEL = "coding-router-preview";
+
+/**
+ * Provider families an administrator can promote to the MAIN AI gateway. When
+ * a main gateway is set, every AI request is sent to it first and the existing
+ * providers (Cloudflare / Groq / dedicated endpoint) remain automatic fallback.
+ */
+export const MAIN_GATEWAY_PROVIDERS: readonly ProviderType[] = ["arena"];
+
+export function canBeMainGateway(type: string): boolean {
+  return (MAIN_GATEWAY_PROVIDERS as readonly string[]).includes(type);
+}
+
+/** The default chat model used when a main-gateway account has no model set. */
+export function defaultGatewayModel(type: string): string {
+  return type === "arena" ? ARENA_DEFAULT_MODEL : "";
+}
+
+/** Model IDs are stored exactly as entered: 1–220 characters, no whitespace or control characters. */
+export function sanitizeGatewayModel(value: unknown): string {
+  const id = typeof value === "string" ? value.trim() : "";
+  if (!id || id.length > 220 || /\s/.test(id) || /[\x00-\x1f]/.test(id)) return "";
+  return id;
+}
 
 export type ProviderInfo = {
   type: ProviderType;
@@ -66,6 +98,16 @@ export const PROVIDERS: Record<ProviderType, ProviderInfo> = {
     //     stored and sent byte-for-byte exactly as entered.
     keyPattern: /^(?:AIza[0-9A-Za-z_-]{35}|AQ\.[A-Za-z0-9_.-]{30,120})$/,
     keyHint: "Starts with AIza (legacy) or AQ. (new Gemini auth key)",
+    baseUrlRequired: false,
+  },
+  arena: {
+    type: "arena",
+    label: "Arena AI",
+    description: "Arena AI API (platform.arena.ai) — OpenAI-compatible gateway. Can be made the main AI gateway.",
+    defaultBaseUrl: ARENA_DEFAULT_BASE_URL,
+    // Arena does not document a fixed key prefix, so only the shape is checked.
+    keyPattern: /^[A-Za-z0-9_\-.]{20,}$/,
+    keyHint: "Arena API key from platform.arena.ai → Keys (20+ characters, no spaces)",
     baseUrlRequired: false,
   },
   openai_compatible: {

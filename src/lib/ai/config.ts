@@ -25,7 +25,8 @@ import {
   isQorvynaModelId,
 } from "@/lib/ai/model";
 import { DEFAULT_MODEL_KEY, modelLabel, type ModelSpec } from "@/lib/ai/models/registry";
-import { ensureAccounts, groqAccounts } from "@/lib/ai/accounts";
+import { ensureAccounts, groqAccounts, mainGatewayAccount } from "@/lib/ai/accounts";
+import { providerInfo } from "@/lib/ai/provider-types";
 
 export type AIRouteTarget = {
   provider: AIProviderName;
@@ -54,7 +55,7 @@ export type QorvynaModelStatus = {
   model: string;
   label: string;
   /** Which server credential is in use. Never the credential itself. */
-  credential: "GROQ_API_KEY" | "GPT_OSS_API_KEY" | "CLOUDFLARE_API_TOKEN" | "none";
+  credential: "GROQ_API_KEY" | "GPT_OSS_API_KEY" | "CLOUDFLARE_API_TOKEN" | "ADMIN_PROVIDER_ACCOUNT" | "none";
   endpoint: string;
 };
 
@@ -106,13 +107,38 @@ function hostedRoute(): AIRouteTarget | null {
   };
 }
 
-/** Every configured route, primary first. Empty when nothing is installed. */
+/**
+ * The MAIN AI gateway chosen in Admin → AI → Provider accounts ("Make main"),
+ * e.g. the Arena AI API. null when no account is set as main. The key comes
+ * from the encrypted admin record (never an environment variable) and never
+ * leaves this server. Arena is OpenAI-compatible (https://api.arena.ai/v1).
+ */
+export function mainGatewayRoute(): AIRouteTarget | null {
+  const account = mainGatewayAccount();
+  if (!account?.model) return null;
+  const label = providerInfo(account.provider)?.label ?? account.label;
+  return {
+    provider: "OpenAI",
+    providerId: account.provider,
+    model: account.model,
+    client: createOpenAICompatibleProvider({ apiKey: account.key, baseUrl: account.baseUrl, label: `${label} · ${account.model}`, model: account.model }),
+    tier: "high",
+  };
+}
+
+/**
+ * Every configured route, primary first. Empty when nothing is installed.
+ * An admin-selected main gateway (Arena AI) leads; Cloudflare and then the
+ * Groq / dedicated endpoint follow as automatic fallback.
+ */
 function configuredRoutes(): AIRouteTarget[] {
-  const primary = cloudflareRoute() ?? hostedRoute();
-  if (!primary) return [];
-  const routes = [primary];
-  const hosted = hostedRoute();
-  if (hosted && !(primary.providerId === hosted.providerId && primary.model === hosted.model)) routes.push(hosted);
+  const routes: AIRouteTarget[] = [];
+  const push = (route: AIRouteTarget | null) => {
+    if (route && !routes.some((existing) => existing.providerId === route.providerId && existing.model === route.model)) routes.push(route);
+  };
+  push(mainGatewayRoute());
+  push(cloudflareRoute() ?? hostedRoute());
+  push(hostedRoute());
   return routes;
 }
 
@@ -149,6 +175,18 @@ export function routeForModel(spec: ModelSpec): AIRouteTarget | null {
 
 export function qorvynaModelStatus(): QorvynaModelStatus {
   const primary = qorvynaModelRoute();
+  const gateway = mainGatewayAccount();
+  if (primary && gateway && primary.providerId === gateway.provider && primary.model === gateway.model) {
+    return {
+      configured: true,
+      provider: providerInfo(gateway.provider)?.label ?? gateway.label,
+      provider_id: gateway.provider,
+      model: primary.model,
+      label: modelLabel(primary.model),
+      credential: "ADMIN_PROVIDER_ACCOUNT",
+      endpoint: gateway.baseUrl,
+    };
+  }
   if (primary?.providerId === "cloudflare") {
     return {
       configured: true,
@@ -181,11 +219,12 @@ export function logAIConfiguration(): void {
   globalState[CONFIG_LOGGED] = true;
   const status = qorvynaModelStatus();
   console.info("[QORVYNA] AI configuration", {
-    architecture: "collaborative model pool — Cloudflare Workers AI when configured, then GPT OSS 120B; other models only when the provider catalog lists them",
+    architecture: "collaborative model pool — admin main gateway (e.g. Arena AI) when set, then Cloudflare Workers AI when configured, then GPT OSS 120B; other models only when the provider catalog lists them",
     provider: status.provider,
     model: status.model,
     credential: status.configured ? "configured" : "missing",
     cloudflare: cloudflareConfigured() ? "configured" : "not-configured",
+    main_gateway: mainGatewayAccount()?.provider ?? "none",
     fallback: configuredRoutes().length > 1 ? "enabled" : "single-provider",
   });
   // These legacy variables never select a model — say so once.

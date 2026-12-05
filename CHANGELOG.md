@@ -2,6 +2,13 @@
 
 Notable changes to QORVYNA. Newest first.
 
+## Arena AI API as a selectable main AI gateway
+
+- New **Arena AI** provider type in Admin → AI → Provider accounts. It uses `https://api.arena.ai/v1` (OpenAI-compatible, Bearer key), and the key is entered in the admin panel and stored encrypted. No `.env` change is needed.
+- **Make main** sends every AI request through that Arena account first. Cloudflare and Groq / GPT OSS stay as automatic fallback. "Use default routing" switches it back. Only one account can be main.
+- Each Arena account has an editable chat model, defaulting to `coding-router-preview` (Arena Router).
+- New RPC `admin_provider_account_set_main`. `admin_provider_account_add` / `_update` now accept `model`. Tests: `tests/arena-gateway.test.ts`.
+
 ## Android app: fix "QORVYNA hit a problem — Cannot read properties of undefined (reading 'map')"
 
 - After signing in, the app showed this error on every launch, and reloading didn't help. `/api/rpc` answers `ok(result ?? true)`, so `inspection_active` with no session (the normal case) returns `true` rather than `null`. The on-device inspection indicator treated `true` as an inspection, and building its notice read `true.scopes.map`. This only happens in the app: the website has no device fingerprint and never makes this call. It surfaced once the app's API calls started reaching the server.

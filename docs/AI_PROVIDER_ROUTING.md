@@ -11,3 +11,16 @@ Groq reads available rate-limit headers and Retry-After; unknown numbers are not
 The UI status indicator does not automatically poll inference; it learns from successful responses. Both public health endpoints report AI configuration as unknown without performing inference. An authenticated explicit model check or operator provider test can still consume quota. The existing OpenAI-compatible health cache and Groq error pauses are not a distributed latency-aware circuit breaker. There is no fleet-wide provider health dashboard or P50/P95 analysis in this change.
 
 Tests: `npx vitest run tests/routing-policy.test.ts tests/final-round-reliability.test.ts tests/self-healing.test.ts tests/cloudflare-provider.test.ts`. No live provider, latency or quota tests were performed.
+
+## Main AI gateway (Arena AI)
+
+Admins can add an **Arena AI** account in Admin → AI → Provider accounts (provider "Arena AI", base URL `https://api.arena.ai/v1`, an OpenAI-compatible API with `Authorization: Bearer`). The key is entered in the admin panel and stored encrypted (`PROVIDER_SECRET_KEY`), so no environment variable is needed. **Make main** makes that account the main gateway. Only one account can be main, and promoting an account also enables it.
+
+When a main gateway is set:
+
+- `configuredRoutes()` / `createAIRoutes()` put it first. Cloudflare Workers AI and Groq / the dedicated GPT OSS endpoint follow as automatic fallback.
+- Automatic per-user pools (`resolvePool`, auto mode) also put it first, after the user's own BYO providers. A user's manual model selection is still honoured; the main gateway is only the fallback when nothing in that selection is available.
+- The chat model defaults to `coding-router-preview` (Arena Router). Any direct model ID from `GET /v1/models` (shown by "Test connection") can be saved per account. Arena notes that direct models need paid or promotional funds.
+- "Use default routing" / "Remove as main" clears it. Account changes reach other server instances within the existing 60 s account cache.
+
+Tests: `npx vitest run tests/arena-gateway.test.ts` (mocked HTTP, no live Arena call).
