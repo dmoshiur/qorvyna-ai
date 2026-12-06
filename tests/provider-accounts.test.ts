@@ -410,3 +410,20 @@ describe("/api/rpc provider accounts & models", () => {
     expect(denied.body).toMatchObject({ success: false, error: { code: "PERMISSION_DENIED" } });
   });
 });
+
+
+describe("admin model listing regression", () => {
+  it("lists each model once with its document id, and updates and removes by that id", async () => {
+    const a = await addProviderModel(db, { accountId: "account", modelId: "first/model", provider: "groq" });
+    const b = await addProviderModel(db, { accountId: "account", modelId: "second/model", provider: "groq" });
+    const listed = await callRpc("admin_provider_accounts_list");
+    expect(listed.status).toBe(200);
+    const grouped = (listed.body.data as { models: Record<string, Array<{ doc_id: string; model_id: string }>> }).models;
+    expect(grouped.account.map((m) => m.model_id).sort()).toEqual(["first/model", "second/model"]);
+    expect(grouped.account.map((m) => m.doc_id).sort()).toEqual([a.model_id, b.model_id].sort());
+    expect((await callRpc("admin_provider_model_update", { model_id: a.model_id, enabled: false })).status).toBe(200);
+    expect((await listProviderModels(db)).find((m) => m.doc_id === a.model_id)?.enabled).toBe(false);
+    expect((await callRpc("admin_provider_model_remove", { model_id: b.model_id })).status).toBe(200);
+    expect(await listProviderModels(db)).toHaveLength(1);
+  });
+});

@@ -181,7 +181,7 @@ describe("Phase 2 — Cloudflare GLM 4.7 Flash catalog, diagnostics, /api/models
     expect(resolved.skipped[0]?.key).toBe(CLOUDFLARE_MODEL_KEY);
   });
 
-  it("shows provider and exact model name in CompactStepsPill", () => {
+  it("does not show provider or model names in CompactStepsPill", () => {
     const html = renderToStaticMarkup(
       createElement(CompactStepsPill, {
         steps: [{ id: "route", label: "Routed", status: "done", at: 1 }],
@@ -189,7 +189,8 @@ describe("Phase 2 — Cloudflare GLM 4.7 Flash catalog, diagnostics, /api/models
         model: CLOUDFLARE_MODEL_ID,
       }),
     );
-    expect(html).toContain("Cloudflare · GLM 4.7 Flash");
+    expect(html).not.toContain("Cloudflare");
+    expect(html).not.toContain("GLM 4.7 Flash");
   });
 });
 

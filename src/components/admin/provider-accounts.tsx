@@ -45,7 +45,7 @@ type Stored = {
   last_test_at: string | null; last_test_ok: boolean | null; last_test_status: number | null; last_test_category: string | null;
   last_test_detail: string | null; last_test_model: string | null; last_test_latency_ms: number | null; last_ok_at: string | null;
 };
-type StoredModel = { model_id: string; label: string; account_id: string; provider: ProviderType; provider_label: string; context_tokens: number | null; enabled: boolean; created_at: string | null };
+type StoredModel = { doc_id: string; model_id: string; label: string; account_id: string; provider: ProviderType; provider_label: string; context_tokens: number | null; enabled: boolean; created_at: string | null };
 type ProbeResult = {
   ok: boolean; models: string[]; error: string | null; status: number | null;
   category: string | null; verified: boolean; detail: string | null; model_used: string | null; latency_ms: number | null; checked_at?: string;
@@ -171,6 +171,7 @@ export function ProviderAccounts() {
     try {
       await rpc(action, payload);
       if (action === "admin_provider_account_add") { setApiKey(""); setLabel(""); setGatewayModel(""); setProbeInline(null); }
+      if (action === "admin_provider_model_add") { setModelId(""); setModelLabel(""); setModelContext(""); }
       await load();
     } catch (cause) {
       setError(ERRORS[errorCodeOf(cause)] ?? "That change could not be saved.");
@@ -418,7 +419,7 @@ export function ProviderAccounts() {
       <Card className="p-4 sm:p-5">
         <h3 className="text-[14px] font-semibold text-ink">Models for a provider</h3>
         <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">
-          Add the model IDs this deployment should be able to use for a provider account. Use “Test” on an account to see the models the provider actually offers this key — the IDs are stored exactly as entered.
+          Save model IDs for a provider account. These entries are not yet selectable in Chat or Agent; only the main gateway model is routed. Use “Test” on an account to see the models the provider offers this key.
         </p>
         {stored.length === 0 ? (
           <p className="mt-4 rounded-lg border border-border bg-surface-2 px-3 py-3 text-[12.5px] text-ink-2">Add a provider account first, then attach models to it here.</p>
@@ -437,17 +438,17 @@ export function ProviderAccounts() {
               ) : (
                 <ul className="space-y-2">
                   {modelsForSelected.map((model) => (
-                    <li key={model.model_id} className="rounded-lg border border-border bg-surface p-2.5">
+                    <li key={model.doc_id} className="rounded-lg border border-border bg-surface p-2.5">
                       <div className="flex items-center gap-2">
                         <Badge tone={model.enabled ? "success" : "neutral"}>{model.enabled ? "Enabled" : "Disabled"}</Badge>
                         <span className="min-w-0 truncate font-mono text-[12px] text-ink">{model.model_id}</span>
                       </div>
                       <p className="mt-1 truncate text-[11.5px] text-ink-3">{model.label}{model.context_tokens ? ` · ${model.context_tokens.toLocaleString("en-US")} context` : ""}</p>
                       <span className="mt-1.5 flex gap-1.5">
-                        <Button variant="ghost" disabled={busy === `model-${model.model_id}`} onClick={() => void act(`model-${model.model_id}`, "admin_provider_model_update", { model_id: model.model_id, enabled: !model.enabled })}>
+                        <Button variant="ghost" disabled={busy === `model-${model.model_id}`} onClick={() => void act(`model-${model.model_id}`, "admin_provider_model_update", { model_id: model.doc_id, enabled: !model.enabled })}>
                           {model.enabled ? "Disable" : "Enable"}
                         </Button>
-                        <Button variant="ghost" disabled={busy === `model-${model.model_id}`} onClick={() => void act(`model-${model.model_id}`, "admin_provider_model_remove", { model_id: model.model_id })}>Remove</Button>
+                        <Button variant="ghost" disabled={busy === `model-${model.model_id}`} onClick={() => void act(`model-${model.model_id}`, "admin_provider_model_remove", { model_id: model.doc_id })}>Remove</Button>
                       </span>
                     </li>
                   ))}
@@ -469,9 +470,6 @@ export function ProviderAccounts() {
                     context_tokens: modelContext,
                     provider: account.provider,
                   });
-                  setModelId("");
-                  setModelLabel("");
-                  setModelContext("");
                 }}
               >
                 <Field label="Model ID" htmlFor="provider-model-id" hint="Exactly as the provider names it (e.g. claude-sonnet-4-5, gpt-4o, gemini-2.0-flash).">

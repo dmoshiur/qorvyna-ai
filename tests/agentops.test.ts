@@ -386,3 +386,17 @@ describe("Priority 1D & 1E: OpenTelemetry OTLP Export, Retention & Honest Token 
     expect(cmp[0]?.model).toBe(QORVYNA_MODEL_ID);
   });
 });
+
+
+it("does not report a successful memory edit when storage fails", async () => {
+  const storage = new InMemoryAgentOpsStorage();
+  const engine = resetServerAgentOpsForTests(storage);
+  const id = await engine.start({ userId: "owner", mode: "agent", modelPool: [] });
+  const record = (await engine.getExecution(id))!;
+  storage.putMemory = async () => { throw new Error("storage unavailable"); };
+  const user = { uid: "owner" } as Parameters<typeof applyControl>[2];
+  await expect(applyControl(null, record, user, {
+    kind: "edit_memory", operatorId: "owner", at: Date.now(), target: "scratch", operation: "replace", content: "text",
+  })).rejects.toThrow("storage unavailable");
+  expect(await storage.listMemory(id)).toEqual([]);
+});

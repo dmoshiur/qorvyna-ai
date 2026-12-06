@@ -14,8 +14,6 @@ import { Check, ChevronRight, Loader2, XCircle } from "lucide-react";
 import type { ChatMode } from "@/lib/ai/modes";
 import type { WorkingStep } from "@/lib/chat-messages";
 import { cn } from "@/lib/utils";
-import { QORVYNA_MODEL_LABEL, isQorvynaModelId } from "@/lib/ai/model";
-import { modelLabel } from "@/lib/ai/models/registry";
 
 // Provider display labels for the response badge. Only providers that are part
 // of this single-model deployment are named explicitly; anything else is
@@ -44,16 +42,6 @@ export function providerDisplay(provider?: string | null): string | null {
   const cleaned = provider.replace(/[^a-z0-9]/gi, "");
   if (!cleaned) return null;
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
-}
-
-function displayModelBadge(model?: string | null, provider?: string | null, tier?: "high" | "low" | null): string | null {
-  const providerLabel = providerDisplay(provider);
-  if (model) {
-    const label = isQorvynaModelId(model) ? QORVYNA_MODEL_LABEL : modelLabel(model);
-    return providerLabel ? `${providerLabel} · ${label}` : label;
-  }
-  if (providerLabel) return providerLabel;
-  return tier ? QORVYNA_MODEL_LABEL : null;
 }
 
 function useElapsed(active: boolean) {
@@ -121,9 +109,6 @@ export function ResponseProgress({
   mode = "general",
   streamStatus,
   steps = [],
-  provider,
-  model,
-  tier,
   className,
 }: {
   mode?: ChatMode;
@@ -140,7 +125,6 @@ export function ResponseProgress({
   const activeStep = [...steps].reverse().find((s) => s.status === "running") ?? steps[steps.length - 1];
   const label = activeStep ? activeStep.label : statusCopy(mode, streamStatus);
   const hasSteps = steps.length > 0;
-  const badge = displayModelBadge(model, provider, tier);
 
   return (
     <div className={cn("mb-2 max-w-xl", className)} role="status" aria-live="polite">
@@ -156,11 +140,6 @@ export function ResponseProgress({
       >
         <Loader2 size={12} className="shrink-0 animate-spin text-accent" aria-hidden="true" />
         <span className="min-w-0 truncate font-medium text-ink">{label}</span>
-        {badge ? (
-          <span className="shrink-0 rounded bg-accent-soft px-1.5 py-0.5 font-mono text-[10px] text-accent">
-            {badge}
-          </span>
-        ) : null}
         {hasSteps ? (
           <span className="shrink-0 font-mono text-[10.5px] text-ink-3">
             {steps.length} {steps.length === 1 ? "step" : "steps"}
@@ -194,8 +173,6 @@ function isRoutingOnlyStep(step: WorkingStep): boolean {
 export function CompactStepsPill({
   steps,
   durationMs,
-  provider,
-  model,
   className,
 }: {
   steps?: WorkingStep[] | null;
@@ -213,7 +190,6 @@ export function CompactStepsPill({
   const totalMs = typeof durationMs === "number" && durationMs > 0
     ? durationMs
     : workSteps.reduce((acc, s) => acc + (s.durationMs ?? 0), 0);
-  const badge = displayModelBadge(model, provider, null);
 
   return (
     <div className={cn("mb-2 max-w-xl", className)}>
@@ -234,11 +210,6 @@ export function CompactStepsPill({
         {totalMs > 0 ? (
           <span className="shrink-0 font-mono text-[10px] tabular-nums text-ink-3">
             · {formatStepDuration(totalMs)}
-          </span>
-        ) : null}
-        {badge ? (
-          <span className="shrink-0 rounded bg-surface px-1.5 py-px font-mono text-[9.5px] text-ink-3">
-            {badge}
           </span>
         ) : null}
         <ChevronRight
