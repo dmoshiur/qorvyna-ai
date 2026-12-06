@@ -27,7 +27,7 @@ import {
   isQorvynaModelId,
 } from "@/lib/ai/model";
 import { DEFAULT_MODEL_KEY, modelLabel, type ModelSpec } from "@/lib/ai/models/registry";
-import { ensureAccounts, groqAccounts, mainGatewayAccount } from "@/lib/ai/accounts";
+import { ensureAccounts, groqAccounts, mainGatewayAccount, type ProviderAccount } from "@/lib/ai/accounts";
 import { providerInfo } from "@/lib/ai/provider-types";
 
 export type AIRouteTarget = {
@@ -115,19 +115,25 @@ function hostedRoute(): AIRouteTarget | null {
  * from the encrypted admin record (never an environment variable) and never
  * leaves this server. Arena is OpenAI-compatible (https://api.arena.ai/v1).
  */
-export function mainGatewayRoute(): AIRouteTarget | null {
-  const account = mainGatewayAccount();
-  if (!account?.model) return null;
+/** Construct a route only from a server-loaded, enabled supported account. */
+export function configuredAccountModelRoute(account: ProviderAccount, model: string, contextTokens?: number): AIRouteTarget | null {
+  if (!account.enabled || !model || !["arena", "openai", "groq", "google", "openai_compatible"].includes(account.provider)) return null;
   const label = providerInfo(account.provider)?.label ?? account.label;
   return trustConfiguredTarget({
     provider: account.provider === "google" ? "Google" : account.provider === "groq" ? "Groq" : "OpenAI",
     providerId: account.provider,
-    model: account.model,
+    model,
     client: account.provider === "google"
       ? createGeminiProvider({ apiKey: account.key, baseUrl: account.baseUrl })
-      : createOpenAICompatibleProvider({ apiKey: account.key, baseUrl: account.baseUrl, label: `${label} · ${account.model}`, model: account.model }),
+      : createOpenAICompatibleProvider({ apiKey: account.key, baseUrl: account.baseUrl, label: `${label} · ${model}`, model }),
     tier: "high",
+    ...(contextTokens ? { contextTokens } : {}),
   });
+}
+
+export function mainGatewayRoute(): AIRouteTarget | null {
+  const account = mainGatewayAccount();
+  return account?.model ? configuredAccountModelRoute(account, account.model) : null;
 }
 
 /**

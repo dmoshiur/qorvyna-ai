@@ -8,12 +8,12 @@
 // Temporary discovery errors are NEVER cached as permanent unavailability.
 
 import "server-only";
-import { createHash } from "node:crypto";
 import { adminDb, nowTs, type Db } from "@/lib/firebase/admin";
 import { fetchModelCatalog } from "@/lib/ai/model-catalog";
 import { QORVYNA_MODEL_BASE_URL } from "@/lib/ai/model";
-import { ensureAccounts, mainGatewayAccount } from "@/lib/ai/accounts";
-import { providerInfo } from "@/lib/ai/provider-types";
+import { ensureAccounts } from "@/lib/ai/accounts";
+import { configuredModelEntries } from "@/lib/ai/configured-models";
+export { adminMainModelKey } from "@/lib/ai/configured-models";
 import { customRouteTargets } from "@/lib/server/provider-vault";
 import {
   cloudflareConfigured,
@@ -21,7 +21,7 @@ import {
   probeCloudflareCatalog,
   testCloudflareModel,
 } from "@/lib/ai/cloudflare";
-import { hostedProviderKey, mainGatewayRoute, routeForModel, type AIRouteTarget } from "@/lib/ai/config";
+import { hostedProviderKey, routeForModel, type AIRouteTarget } from "@/lib/ai/config";
 import {
   DEFAULT_MODEL_KEY,
   MODEL_REGISTRY,
@@ -450,47 +450,8 @@ const REASON: Record<ModelAvailability, string> = {
   unverified: "The provider's model list could not be read, so this model is not used.",
 };
 
-/** Stable per-account/model key: changing the main model never silently changes a manual selection. */
-export function adminMainModelKey(): string | null {
-  const account = mainGatewayAccount();
-  if (!account?.model) return null;
-  return `admin-${createHash("sha256").update(`${account.id}\0${account.baseUrl}\0${account.model}`).digest("hex").slice(0, 24)}`;
-}
-
-const mainCatalogCache = new Map<string, { until: number; status: ModelStatus }>();
-async function adminMainStatus(refresh = false): Promise<ModelStatus | null> {
-  const account = mainGatewayAccount();
-  const route = mainGatewayRoute();
-  const key = adminMainModelKey();
-  if (!account?.model || !route || !key) return null;
-  const hit = mainCatalogCache.get(key);
-  if (!refresh && hit && hit.until > Date.now()) return hit.status;
-  let availability: ModelAvailability = "unverified";
-  let state: ModelProbeState = "temporarily_unavailable";
-  let reason = "The provider catalog could not be checked.";
-  try {
-    const catalog = await route.client.listModels?.();
-    if (catalog) {
-      const found = catalog.some((item) => item.id === account.model || (account.provider === "google" && item.id === account.model?.replace(/^models\//, "")));
-      availability = found ? "available" : "not_offered";
-      state = found ? "available" : "model_not_found";
-      reason = found ? "Listed by the provider; test the connection to verify a response." : "The provider catalog does not list this model for this account.";
-    }
-  } catch { /* do not expose provider error bodies or credentials */ }
-  const status: ModelStatus = {
-    key, label: account.model, summary: "Administrator-selected main model", model_id: account.model,
-    provider: providerInfo(account.provider)?.label ?? account.label, availability, reason, is_default: true,
-    strengths: [], context_tokens: 0, max_output_tokens: 0, streaming: Boolean(route.client.streamChat),
-    tool_calling: route.client.supportsToolCalls === true, structured_output: false, status_code: state,
-    status_label: PROBE_STATE_LABEL[state], supported_modes: [], last_tested_at: null, last_error: null, diagnostic_hint: null,
-  };
-  mainCatalogCache.set(key, { until: Date.now() + (availability === "unverified" ? 10_000 : 60_000), status });
-  if (mainCatalogCache.size > 50) mainCatalogCache.delete(mainCatalogCache.keys().next().value!);
-  return status;
-}
-
 /** Every registered model with its real, current status. No credentials. */
-export async function listModelStatus(opts: { refresh?: boolean } = {}): Promise<ModelStatus[]> {
+export async function listModelStatus(opts: { refresh?: boolean; db?: Db | null; configured?: Awaited<ReturnType<typeof configuredModelEntries>> } = {}): Promise<ModelStatus[]> {
   const [catalog, cfCatalog, persisted] = await Promise.all([
     hostedCatalog(opts.refresh), cloudflareCatalog(opts.refresh),
     (async () => {
@@ -537,20 +498,19 @@ export async function listModelStatus(opts: { refresh?: boolean } = {}): Promise
       diagnostic_hint: evalResult.diagnosticHint,
     };
   });
-  const main = await adminMainStatus(opts.refresh);
-  return main ? [main, ...registered] : registered;
+  let db = opts.db;
+  if (db === undefined) { try { db = adminDb(); } catch { db = null; } }
+  const configured = opts.configured ?? await configuredModelEntries(db, opts.refresh);
+  return [...configured.map((entry) => entry.status), ...registered];
 }
 
 export async function getPoolPreference(d: Db, uid: string): Promise<PoolPreference> {
-  try {
-    const snap = await d.collection(COLLECTION).doc(uid).get();
-    const data = snap.exists ? snap.data()! : null;
-    if (!data) return { auto: true, enabled: [] };
-    const enabled = sanitizeModelKeys(data.enabled);
-    return { auto: data.auto !== false, enabled };
-  } catch {
-    return { auto: true, enabled: [] };
-  }
+  // Only a genuinely absent preference defaults to Auto. A storage failure
+  // must not turn an existing manual allowlist into automatic routing.
+  const snap = await d.collection(COLLECTION).doc(uid).get();
+  const data = snap.exists ? snap.data()! : null;
+  if (!data) return { auto: true, enabled: [] };
+  return { auto: data.auto !== false, enabled: sanitizeModelKeys(data.enabled) };
 }
 
 export async function setPoolPreference(d: Db, uid: string, input: { auto: boolean; enabled: unknown }): Promise<PoolPreference> {
@@ -558,7 +518,7 @@ export async function setPoolPreference(d: Db, uid: string, input: { auto: boole
   const enabled = sanitizeModelKeys(input.enabled).slice(0, MAX_ACTIVE_MODELS);
   if (Array.isArray(input.enabled) && input.enabled.length > 0 && enabled.length === 0) throw new Error("MODEL_UNAVAILABLE");
   // Only models that are really available can be enabled.
-  const [statuses, previous] = await Promise.all([listModelStatus(), getPoolPreference(d, uid)]);
+  const [statuses, previous] = await Promise.all([listModelStatus({ db: d }), getPoolPreference(d, uid)]);
   const available = new Set(statuses.filter((model) => model.availability === "available").map((model) => model.key));
   if (!input.auto && enabled.some((key) => !available.has(key) && !previous.enabled.includes(key))) throw new Error("MODEL_UNAVAILABLE");
   const preference: PoolPreference = { auto: input.auto, enabled };
@@ -611,7 +571,8 @@ export async function resolvePool(
   options: ResolvePoolOptions = {},
 ): Promise<ResolvedPool> {
   await ensureAccounts(d);
-  const statuses = await listModelStatus();
+  const configured = await configuredModelEntries(d);
+  const statuses = await listModelStatus({ db: d, configured });
   const preference: PoolPreference = override && (override.auto !== undefined || override.enabled !== undefined)
     ? { auto: override.auto !== false, enabled: sanitizeModelKeys(override.enabled) }
     : d && uid ? await getPoolPreference(d, uid) : { auto: true, enabled: [] };
@@ -624,7 +585,8 @@ export async function resolvePool(
 
   const routeFor = (key: string): AIRouteTarget | null => {
     const status = available.get(key);
-    if (key === adminMainModelKey()) return status?.availability === "available" ? mainGatewayRoute() : null;
+    const configuredEntry = configured.find((entry) => entry.status.key === key);
+    if (configuredEntry) return configuredEntry.route;
     const spec = MODEL_REGISTRY.find((model) => model.key === key);
     if (!status || !spec || status.availability !== "available") return null;
     const route = routeForModel(spec);
@@ -646,7 +608,7 @@ export async function resolvePool(
         const status = available.get(key);
         skipped.push({
           key,
-          label: spec?.label ?? key,
+          label: status?.label ?? spec?.label ?? key,
           reason: status?.reason ?? "This model is not available on this deployment right now.",
         });
       }
@@ -668,7 +630,8 @@ export async function resolvePool(
   // The administrator's MAIN gateway (Admin → AI → Provider accounts →
   // "Make main", e.g. Arena AI) leads automatic routing; the registry models
   // stay behind it as fallback.
-  const main = mainGatewayRoute();
+  const mainEntry = configured.find((entry) => entry.status.is_default);
+  const main = mainEntry?.route ?? null;
   if (main) targets.push(main);
   for (const key of orderedKeys) {
     const route = routeFor(key);

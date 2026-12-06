@@ -4,6 +4,8 @@
 
 export type ApiFailureKind =
   | "not-configured"
+  | "model-unavailable"
+  | "context-limit"
   | "network"
   | "timeout"
   | "auth" // QORVYNA session authentication
@@ -36,9 +38,11 @@ const FAILURE_COPY: Record<ApiFailureKind, { title: string; detail: string; retr
   },
   "not-configured": {
     title: "AI service not configured",
-    detail: "No AI model is configured on this server. Your message is kept. Ask the administrator to check the provider API key, then retry.",
+    detail: "No selected model is available. Open Models to enable an available model, or ask an administrator to check the provider and model settings. Your message is kept.",
     retryable: true,
   },
+  "context-limit": { title: "Model context limit reached", detail: "The conversation or project context is too large for the selected model. Shorten it or choose a model with a larger context window, then retry.", retryable: true },
+  "model-unavailable": { title: "Model unavailable", detail: "The provider does not support or offer the selected model. Check its exact model ID and provider settings, or choose another enabled model.", retryable: true },
   network: {
     title: "Connection problem",
     detail: "QORVYNA could not connect to the service. Check your internet connection and try again in a moment.",
@@ -120,7 +124,8 @@ export function failureCopy(kind: ApiFailureKind): ApiFailure {
 
 const CODE_TO_KIND: Record<string, ApiFailureKind> = {
   AI_GATEWAY_NOT_CONFIGURED: "not-configured",
-  AI_MODEL_NOT_AVAILABLE: "provider-invalid-request",
+  AI_MODEL_NOT_AVAILABLE: "model-unavailable",
+  AI_CONTEXT_LIMIT: "context-limit",
   VISION_NOT_CONFIGURED: "vision-unsupported",
   VISION_NOT_SUPPORTED: "vision-unsupported",
   CODING_MODEL_NOT_CONFIGURED: "not-configured",

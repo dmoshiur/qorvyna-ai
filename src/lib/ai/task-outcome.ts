@@ -61,9 +61,9 @@ export const TASK_OUTCOME_LABELS: Record<TaskOutcomeState, string> = {
  * the same request unchanged would hit the same wall, so the wall is named.
  */
 const BLOCKERS: Record<string, { summary: string; nextStep: string }> = {
-  AI_NOT_CONFIGURED: { summary: "No language model is configured on this deployment.", nextStep: "An administrator must set GROQ_API_KEY on the server, then retry." },
-  AI_GATEWAY_NOT_CONFIGURED: { summary: "No language model is configured on this deployment.", nextStep: "An administrator must set GROQ_API_KEY on the server, then retry." },
-  CODING_MODEL_NOT_CONFIGURED: { summary: "No language model is configured on this deployment.", nextStep: "An administrator must set GROQ_API_KEY on the server, then retry." },
+  AI_NOT_CONFIGURED: { summary: "No selected language model is available.", nextStep: "Open Models to enable an available model, or ask an administrator to check provider and model settings." },
+  AI_GATEWAY_NOT_CONFIGURED: { summary: "No selected language model is available.", nextStep: "Open Models to enable an available model, or ask an administrator to check provider and model settings." },
+  CODING_MODEL_NOT_CONFIGURED: { summary: "No selected language model is available.", nextStep: "Open Models to enable an available model, or ask an administrator to check provider and model settings." },
   HOSTING_NOT_CONFIGURED: { summary: "Publishing is not configured on this deployment.", nextStep: "The files are saved in the project. An administrator must configure hosting before they can be published." },
   PROJECT_CONTEXT_MISSING: { summary: "No project is linked to this conversation.", nextStep: "Choose the project to change, or describe a new one to create." },
   PROJECT_AMBIGUOUS: { summary: "More than one of your projects matches this request.", nextStep: "Choose which project to change." },

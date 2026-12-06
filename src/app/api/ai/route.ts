@@ -1611,7 +1611,7 @@ async function handleOrchestrate(d: Db, user: SessionUser, body: Record<string, 
     }
     const coding = task.mode === "code" || task.mode === "agent";
     const taskTier: "high" | "low" = coding || task.mode === "study" || task.mode === "research" ? "high" : "low";
-    const targets = await createAIRoutesFromDb(d);
+    const targets = (await resolvePool(d, user.uid, null, { intent: coding ? "artifact" : "conversation" })).targets;
     if (!targets.length) {
       sections.push({ id: task.id, title: task.title, mode: task.mode, error: "AI_GATEWAY_NOT_CONFIGURED" });
       continue;
@@ -1725,6 +1725,7 @@ async function handleHealth(mode: ChatMode = "general") {
       provider: target.provider,
       chat_model: target.model,
       probe_ms: latencyMs,
+      scope: "configured-provider-health-not-user-selection",
     },
     ok ? 200 : 503,
   );

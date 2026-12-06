@@ -427,7 +427,7 @@ describe("what the user sees", () => {
     expect(completed).toContain("3 files changed");
     const blocked = renderToStaticMarkup(createElement(TaskOutcomeLine, { outcome: resolveOutcome({ status: "failed", errorCode: "AI_NOT_CONFIGURED" }) }));
     expect(blocked).toContain("Blocked");
-    expect(blocked).toContain("GROQ_API_KEY");
+    expect(blocked).toContain("Open Models");
     expect(blocked).toContain("AI_NOT_CONFIGURED"); // the code support needs
     const failed = renderToStaticMarkup(createElement(TaskOutcomeLine, { outcome: resolveOutcome({ status: "failed", errorCode: "BUILD_FAILED", errorMessage: "index.html is missing." }) }));
     expect(failed).toContain("Failed");

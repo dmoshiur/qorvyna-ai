@@ -540,6 +540,12 @@ describe("gateway end to end", () => {
     expect(pool.skipped.map((item) => item.key)).toEqual(["qwen3-32b"]);
   });
 
+  it("fails closed when a saved model selection cannot be read", async () => {
+    stub.fault({ collection: "model_pools", method: "get", error: new Error("storage unavailable"), times: 1 });
+    await expect(resolvePool(stub as unknown as Db, "multi-model-user")).rejects.toThrow("storage unavailable");
+    stub.clearFaults();
+  });
+
   it("the Models API lists every model with real config, saves the pool, and leaks no credential", async () => {
     const before = await (await getModels(new Request("http://localhost:3000/api/models"))).json() as { models: { key: string; model_id: string; availability: string }[]; pool: unknown };
     expect(before.models).toHaveLength(MODEL_REGISTRY.length);

@@ -185,6 +185,8 @@ export function providerPublicCode(error: unknown): string {
   // Cloudflare's free daily Neuron quota: a distinct, honest code so the UI
   // can say "quota exhausted, resets 00:00 UTC" instead of a generic limit.
   if (error.code === "CLOUDFLARE_QUOTA_EXHAUSTED") return "AI_PROVIDER_QUOTA_EXHAUSTED";
+  if (error.modelUnavailable) return "AI_MODEL_NOT_AVAILABLE";
+  if (error.code === "AI_CONTEXT_LIMIT") return "AI_CONTEXT_LIMIT";
   switch (error.type) {
     case "authentication": return "AI_PROVIDER_AUTH_FAILED";
     case "rate_limit": return "AI_PROVIDER_RATE_LIMITED";

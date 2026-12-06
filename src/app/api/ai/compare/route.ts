@@ -10,7 +10,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb, nowTs } from "@/lib/firebase/admin";
 import { getApiSessionUser, deviceScopeResponse } from "@/lib/firebase/device-session";
-import { createAIRoutesFromDb, type AIRouteTarget } from "@/lib/ai/config";
+import { resolvePool } from "@/lib/ai/models/pool";
+import { completeWithModel } from "@/lib/ai/executor";
+import { providerPublicCode } from "@/lib/ai/provider-error";
 import { decideRoute } from "@/lib/ai/router";
 import { buildModeSystemMessages } from "@/lib/ai/prompts";
 import { routingFromTargets } from "@/lib/ai/identity";
@@ -78,7 +80,7 @@ async function runLane(
 ): Promise<LaneResult> {
   const started = Date.now();
   const route = decideRoute({ mode, message, lane });
-  const targets: AIRouteTarget[] = await createAIRoutesFromDb(d);
+  const targets = (await resolvePool(d, uid)).targets;
   const target = targets[0];
   if (!target) {
     return { lane, provider: "none", model: "unconfigured", ok: false, error: "AI_GATEWAY_NOT_CONFIGURED" };
@@ -88,8 +90,7 @@ async function runLane(
     { role: "user", content: message },
   ];
   try {
-    const res = await target.client.chat({
-      model: target.model,
+    const { response: res } = await completeWithModel([target], {
       messages,
       temperature: route.coding ? 0.3 : 0.5,
       maxTokens: route.coding ? 3200 : 1600,
@@ -107,7 +108,7 @@ async function runLane(
     };
   } catch (err) {
     await logUsage(d, uid, `${target.provider}/${target.model}`, "error", Date.now() - started, requestId);
-    const code = err instanceof Error ? err.message.slice(0, 120) : "PROVIDER_ERROR";
+    const code = providerPublicCode(err);
     // Honest failure with attribution — never a fabricated answer.
     return { lane, provider: target.provider, model: target.model, ok: false, error: code, latency_ms: Date.now() - started };
   }

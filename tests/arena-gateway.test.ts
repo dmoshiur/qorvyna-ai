@@ -288,7 +288,7 @@ describe("admin-selected model routing", () => {
     await expect(completeWithModel([{ ...resolved.targets[0] }], { messages: [{ role: "user", content: "hello" }] })).rejects.toThrow("unregistered model");
     await setMainGateway(db, account.doc_id, "another-model");
     expect(adminMainModelKey()).not.toBe(key);
-    expect((await resolvePool(db, "user")).targets).toEqual([]);
+    expect((await resolvePool(db, "user")).targets.map((route) => route.model)).toEqual(["vendor/model-x"]);
   });
   it("rejects a model attached to a different account", async () => {
     const a = await addStoredAccount(db, { label: "A", apiKey: ARENA_KEY, addedBy: "u", provider: "arena" });
@@ -310,4 +310,56 @@ it("exposes the configured Arena main model in the Models API without exposing t
   const body = await response.json();
   expect(body.models).toEqual(expect.arrayContaining([expect.objectContaining({ model_id: "example-arena-model", provider: "Arena AI", availability: "available" })]));
   expect(JSON.stringify(body)).not.toContain(ARENA_KEY);
+});
+
+describe("registered account models", () => {
+  it("discovers and routes a non-main model in manual Chat and Agent pools, without leaking its credential", async () => {
+    const keySecret = "thm_" + "x".repeat(30);
+    const account = await addStoredAccount(db, { label: "THM", apiKey: keySecret, addedBy: "u", provider: "openai_compatible", baseUrl: "https://thm.example/v1" });
+    const added = await callRpc("admin_provider_model_add", { account_id: account.id, model_id: "qwen3:8b", context_tokens: 4096, provider: "openai_compatible" });
+    expect(added.status).toBe(200);
+    const calls: Array<{ url: string; body: Record<string, unknown>; auth: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL, options?: RequestInit) => {
+      const urlString = String(url);
+      if (urlString.endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: "qwen3:8b" }] }), { status: 200 });
+      calls.push({ url: urlString, body: JSON.parse(String(options?.body)), auth: new Headers(options?.headers).get("authorization") ?? "" });
+      return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "OK" } }] }), { status: 200 });
+    }));
+    const { listModelStatus, resolvePool, setPoolPreference } = await import("../src/lib/ai/models/pool");
+    const status = (await listModelStatus({ db, refresh: true })).find((m) => m.model_id === "qwen3:8b")!;
+    expect(status).toMatchObject({ availability: "available", context_tokens: 4096, is_default: false });
+    expect(JSON.stringify(status)).not.toContain(keySecret);
+    await setPoolPreference(db, "user", { auto: false, enabled: [status.key] });
+    const { completeWithModel } = await import("../src/lib/ai/executor");
+    for (const intent of ["conversation", "artifact"] as const) {
+      const pool = await resolvePool(db, "user", null, { intent });
+      expect(pool.targets).toHaveLength(1);
+      expect(pool.targets[0]).toMatchObject({ model: "qwen3:8b", contextTokens: 4096 });
+      const reply = await completeWithModel(pool.targets, { messages: [{ role: "user", content: "hello" }], maxTokens: 16384 });
+      expect(reply.response.content).toBe("OK");
+    }
+    expect(calls).toHaveLength(2);
+    expect(calls.every((c) => c.body.model === "qwen3:8b" && Number(c.body.max_tokens) <= 2048 && c.auth === `Bearer ${keySecret}`)).toBe(true);
+    const modelDoc = (added.body.data as { model_id: string }).model_id;
+    const promoted = await callRpc("admin_provider_account_set_main", { doc_id: account.doc_id, model_doc_id: modelDoc });
+    expect(promoted.status).toBe(200);
+    expect((await listStoredAccounts(db)).find((a) => a.id === account.id)).toMatchObject({ main: true, model: "qwen3:8b" });
+    expect((await listModelStatus({ db })).find((m) => m.key === status.key)).toMatchObject({ is_default: true, context_tokens: 4096 });
+    await col("provider_models").doc(modelDoc).set({ enabled: false }, { merge: true });
+    expect((await resolvePool(db, "user")).targets).toEqual([]);
+    expect((await resolvePool(db, "user")).skipped[0].reason).toMatch(/disabled/i);
+    expect((await resolvePool(db, "user", { auto: true })).targets).toEqual([]);
+    await col("provider_models").doc(modelDoc).delete();
+    expect((await resolvePool(db, "user", { auto: true })).targets).toEqual([]);
+    expect((await listModelStatus({ db })).some((m) => m.key === status.key)).toBe(false);
+    await setPoolPreference(db, "user", { auto: false, enabled: [] });
+    expect((await resolvePool(db, "user")).targets).toEqual([]);
+  });
+
+  it("rejects oversized context without sending a partial project to a provider", async () => {
+    const { fitConfiguredContext } = await import("../src/lib/ai/executor");
+    const { configuredAccountModelRoute } = await import("../src/lib/ai/config");
+    const route = configuredAccountModelRoute({ id: "test", label: "test", provider: "openai_compatible", source: "admin", baseUrl: "https://test.example/v1", key: "not-a-real-secret", enabled: true }, "qwen3:8b", 4096)!;
+    expect(() => fitConfiguredContext(route, { messages: [{ role: "user", content: "x".repeat(20_000) }], maxTokens: 16384 })).toThrow(/context/i);
+  });
 });

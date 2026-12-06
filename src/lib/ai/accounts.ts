@@ -490,6 +490,8 @@ export type StoredAccount = {
   readable: boolean;
   /** Chat model used when this account is the main gateway ("" = not applicable). */
   model: string;
+  /** Registered model document selected as main, when applicable. */
+  main_model_doc_id: string | null;
   /** Whether this account is the MAIN AI gateway. */
   main: boolean;
   /** Whether this provider family can be promoted to the main gateway. */
@@ -511,7 +513,7 @@ export async function listStoredAccounts(d: Db): Promise<StoredAccount[]> {
   return snap.docs.map((doc) => {
     const data = doc.data() as {
       provider?: string; label?: string; base_url?: string; enabled?: boolean; key_hint?: string; account_id?: string;
-      api_key_encrypted?: string; created_at?: { toDate?: () => Date }; model?: string; main?: boolean;
+      api_key_encrypted?: string; created_at?: { toDate?: () => Date }; model?: string; main?: boolean; main_model_doc_id?: string;
       last_test_at?: { toDate?: () => Date } | string; last_test_ok?: boolean; last_test_status?: number | null;
       last_test_category?: string | null; last_test_detail?: string | null; last_test_model?: string | null;
       last_test_latency_ms?: number | null; last_ok_at?: { toDate?: () => Date } | string;
@@ -537,6 +539,7 @@ export async function listStoredAccounts(d: Db): Promise<StoredAccount[]> {
       readable: Boolean(data.api_key_encrypted && decryptSecret(data.api_key_encrypted)),
       model: sanitizeGatewayModel(data.model) || defaultGatewayModel(provider),
       main: data.main === true && canBeMainGateway(provider),
+      main_model_doc_id: typeof data.main_model_doc_id === "string" ? data.main_model_doc_id : null,
       can_be_main: canBeMainGateway(provider),
       last_test_at: asIso(data.last_test_at),
       last_test_ok: typeof data.last_test_ok === "boolean" ? data.last_test_ok : null,
@@ -638,7 +641,7 @@ export async function updateStoredAccount(d: Db, docId: string, patch: { label?:
   await ref.set({
     ...(typeof patch.label === "string" ? { label: patch.label.trim().slice(0, 60) || "Provider account" } : {}),
     ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
-    ...(model !== undefined ? { model } : {}),
+    ...(model !== undefined ? { model, main_model_doc_id: null } : {}),
     updated_at: nowTs(),
   }, { merge: true });
   await ensureAccounts(d, true);
@@ -649,33 +652,33 @@ export async function updateStoredAccount(d: Db, docId: string, patch: { label?:
  * Exactly one account can be main: every other account's flag is cleared.
  * Only providers listed in MAIN_GATEWAY_PROVIDERS (Arena AI) qualify.
  */
-export async function setMainGateway(d: Db, docId: string | null, selectedModel?: string): Promise<void> {
-  const model = selectedModel === undefined ? undefined : sanitizeGatewayModel(selectedModel);
-  if (selectedModel !== undefined && !model) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
-  if (docId) {
-    const snap = await d.collection(COLLECTION).doc(docId).get();
-    const data = snap.data() as { provider?: string; model?: string } | undefined;
-    if (!snap.exists || !data?.provider) throw new RpcError("NOT_FOUND", 404);
-    if (!canBeMainGateway(data.provider)) {
-      throw new RpcError("INVALID_PROVIDER", 400, `${providerInfo(data.provider)?.label ?? "This provider"} cannot be the main AI gateway.`);
+export async function setMainGateway(d: Db, docId: string | null, selectedModel?: string, modelDocId?: string): Promise<void> {
+  const initialModel = selectedModel === undefined ? undefined : sanitizeGatewayModel(selectedModel);
+  if (selectedModel !== undefined && !initialModel) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
+  // A shared lock document serializes promotions, including those where the
+  // previous main changes while another transaction is starting.
+  await d.runTransaction(async (tx) => {
+    const lock = d.collection("provider_settings").doc("main_gateway");
+    await tx.get(lock);
+    const all = await tx.get(d.collection(COLLECTION));
+    const target = docId ? all.docs.find((doc) => doc.id === docId) : undefined;
+    const data = target?.data() as { provider?: string; model?: string; account_id?: string } | undefined;
+    if (docId && (!target || !data?.provider)) throw new RpcError("NOT_FOUND", 404);
+    if (data?.provider && !canBeMainGateway(data.provider)) throw new RpcError("INVALID_PROVIDER", 400, `${providerInfo(data.provider)?.label ?? "This provider"} cannot be the main AI gateway.`);
+    let model = initialModel;
+    if (modelDocId) {
+      const selected = await tx.get(d.collection("provider_models").doc(modelDocId));
+      const item = selected.data();
+      if (!target || !selected.exists || item?.enabled === false || item?.account_id !== data?.account_id || typeof item?.model_id !== "string" || !sanitizeGatewayModel(item.model_id)) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
+      model = sanitizeGatewayModel(item.model_id);
     }
-    if (!model && !sanitizeGatewayModel(data.model) && !defaultGatewayModel(data.provider)) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Set a model ID before making this account main.");
-  }
-  const all = await d.collection(COLLECTION).get();
-  await Promise.all(
-    all.docs.map(async (doc) => {
-      const wantMain = doc.id === docId;
-      const isMain = (doc.data() as { main?: boolean }).main === true;
-      if (wantMain) {
-        // Promoting an account also enables it — a disabled main gateway would
-        // silently route nothing.
-        await d.collection(COLLECTION).doc(doc.id).set({ main: true, enabled: true, ...(model ? { model } : {}), updated_at: nowTs() }, { merge: true });
-        return;
-      }
-      if (!isMain) return;
-      await d.collection(COLLECTION).doc(doc.id).set({ main: false, updated_at: nowTs() }, { merge: true });
-    }),
-  );
+    if (target && !model && !sanitizeGatewayModel(data?.model) && !defaultGatewayModel(data!.provider!)) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Set a model ID before making this account main.");
+    for (const doc of all.docs) {
+      if (doc.id === docId) tx.set(doc.ref, { main: true, enabled: true, ...(model ? { model } : {}), ...(modelDocId ? { main_model_doc_id: modelDocId } : selectedModel !== undefined ? { main_model_doc_id: null } : {}), updated_at: nowTs() }, { merge: true });
+      else if (doc.data().main === true) tx.set(doc.ref, { main: false, updated_at: nowTs() }, { merge: true });
+    }
+    tx.set(lock, { updated_at: nowTs() }, { merge: true });
+  });
   await ensureAccounts(d, true);
 }
 
