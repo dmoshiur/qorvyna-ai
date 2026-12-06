@@ -73,6 +73,7 @@ function HistoryList({ conversations, renderedAt, onNavigate }: { conversations:
   const { t } = useI18n();
   const hydrated = useHydrated();
   const [q, setQ] = useState("");
+  const [expanded, setExpanded] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -80,9 +81,9 @@ function HistoryList({ conversations, renderedAt, onNavigate }: { conversations:
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (!needle) return conversations;
+    if (!needle) return expanded ? conversations : conversations.slice(0, 5);
     return conversations.filter((c) => c.title.toLowerCase().includes(needle) || c.summary.toLowerCase().includes(needle));
-  }, [q, conversations]);
+  }, [q, conversations, expanded]);
 
   useEffect(() => {
     if (!openId) return;
@@ -204,6 +205,11 @@ function HistoryList({ conversations, renderedAt, onNavigate }: { conversations:
           ))
         )}
       </nav>
+      {!q.trim() && conversations.length > 5 ? (
+        <button type="button" onClick={() => setExpanded((value) => !value)} aria-expanded={expanded} className="mt-2 rounded-lg px-2 py-2 text-left text-xs font-medium text-ink-2 hover:bg-surface-2 hover:text-ink">
+          {expanded ? "Show fewer chats" : `Show all chats (${conversations.length})`}
+        </button>
+      ) : null}
       {dialogs.element}
     </div>
   );

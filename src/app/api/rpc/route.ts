@@ -832,12 +832,11 @@ const ACTIONS: Record<string, Handler> = {
     if (!(await rpc.hasPermission(d, u.uid, "system.settings"))) throw new RpcError("PERMISSION_DENIED", 403);
     await providerAccounts.ensureAccounts(d, true);
     const [stored, models] = await Promise.all([providerAccounts.listStoredAccounts(d), providerModels.listProviderModels(d)]);
-    const byAccount = new Map(models.map((model) => [model.account_id, model]));
     const grouped: Record<string, typeof models> = {};
     for (const model of models) {
       const list = grouped[model.account_id];
       if (list) list.push(model);
-      else grouped[model.account_id] = [byAccount.get(model.account_id)!];
+      else grouped[model.account_id] = [model];
     }
     return { accounts: providerAccounts.accountStatuses(), stored, models: grouped, can_store: imageConfig.canEncryptSecrets() };
   },

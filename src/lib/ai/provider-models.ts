@@ -21,6 +21,7 @@ import { providerInfo, type ProviderType } from "@/lib/ai/providers";
 export const PROVIDER_MODELS_COLLECTION = "provider_models";
 
 export type StoredProviderModel = {
+  doc_id: string;
   model_id: string;
   label: string;
   /** The provider account this model belongs to (account hash id). */
@@ -52,6 +53,7 @@ function toStored(doc: { id: string; data: () => Record<string, unknown> | undef
   const data = doc.data() as Record<string, unknown> | undefined;
   const provider = providerInfo(String(data?.provider ?? ""))?.type ?? "groq";
   return {
+    doc_id: doc.id,
     model_id: String(data?.model_id ?? ""),
     label: String(data?.label ?? ""),
     account_id: String(data?.account_id ?? ""),

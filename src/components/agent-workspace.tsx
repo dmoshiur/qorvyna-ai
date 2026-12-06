@@ -16,7 +16,6 @@ export function AgentWorkspace({
   onClose,
   conversationId,
   projectId,
-  model,
   onProjectId,
 }: {
   files: AgentFile[];
@@ -71,7 +70,6 @@ export function AgentWorkspace({
                 <span className="truncate">
                   {files.length} file{files.length === 1 ? "" : "s"} · live preview · public publish · GitHub
                 </span>
-                {model ? <span className="hidden truncate font-mono text-[10px] text-ink-3/80 md:inline">· {model}</span> : null}
               </p>
             </div>
           </div>

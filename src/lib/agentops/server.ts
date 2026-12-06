@@ -180,11 +180,11 @@ export async function applyControl(
   if (action.kind === "edit_memory") {
     const cleanTarget = action.target.trim().slice(0, 80);
     if (action.operation === "delete") {
-      await storage.deleteMemory(record.executionId, cleanTarget).catch(() => {});
+      await storage.deleteMemory(record.executionId, cleanTarget);
     } else {
       const cleanContent = scrubSecrets(action.content ?? "").slice(0, 4000);
       if (action.operation === "append") {
-        const existing = await storage.listMemory(record.executionId).catch(() => []);
+        const existing = await storage.listMemory(record.executionId);
         const prev = existing.find((m) => m.target === cleanTarget)?.content ?? "";
         const next = prev ? `${prev}\n${cleanContent}` : cleanContent;
         await storage.putMemory({
@@ -193,7 +193,7 @@ export async function applyControl(
           content: next.slice(0, 8000),
           updatedBy: user.uid,
           updatedAt: Date.now(),
-        }).catch(() => {});
+        });
       } else {
         await storage.putMemory({
           executionId: record.executionId,
@@ -201,20 +201,20 @@ export async function applyControl(
           content: cleanContent,
           updatedBy: user.uid,
           updatedAt: Date.now(),
-        }).catch(() => {});
+        });
       }
     }
   }
 
   // Sync tool approval decision with the underlying tool_approvals store when present.
   if ((action.kind === "approve" || action.kind === "reject") && db) {
-    await decideToolApproval(db, user, action.approvalId, action.kind === "approve").catch(() => {});
+    await decideToolApproval(db, user, action.approvalId, action.kind === "approve");
   }
 
-  engine.setRecord(effect.record);
   await engine.persistRecord(effect.record);
+  engine.setRecord(effect.record);
   const auditEntry: AuditEntry = effect.audit;
-  await storage.appendAudit(auditEntry).catch(() => {});
+  await storage.appendAudit(auditEntry);
   if (db) await writeAuditLog(db, user, auditEntry).catch(() => {});
   return effect.record;
 }

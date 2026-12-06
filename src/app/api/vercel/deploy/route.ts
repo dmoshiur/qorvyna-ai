@@ -4,6 +4,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/firebase/session";
+import { safeAdminDb, isPlatformAdmin } from "@/lib/agentops/server";
 import { createVercelDeployment, waitForDeployment, getVercelDeployment, RpcError } from "@/lib/server/vercel";
 import { mutationCsrfResponse } from "@/lib/server/request-security";
 
@@ -48,6 +49,8 @@ export async function POST(req: NextRequest) {
   }
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
+  // These endpoints act on the platform-wide Vercel token, not a user-owned connection.
+  if (!(await isPlatformAdmin(safeAdminDb(), user.uid))) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   if (rateLimited(user.uid)) return NextResponse.json({ error: "RATE_LIMITED" }, { status: 429 });
 
   let body: z.infer<typeof bodySchema>;
