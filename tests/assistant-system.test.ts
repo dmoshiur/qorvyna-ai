@@ -183,7 +183,7 @@ describe("Android assistant bridge is declared, not assumed", () => {
     expect(MANIFEST_SCRIPT).toContain("app/src/main/java");
     expect(MANIFEST_SCRIPT).toContain("QorvynaAssistantService");
     expect(MANIFEST_SCRIPT).toContain("AssistActivity");
-    expect(MANIFEST_SCRIPT).toContain("already declared");
+    expect(MANIFEST_SCRIPT).toContain('if (manifest.includes(`android:name="${name}"`)) return { manifest, changed: false };');
     // It must not invent a project when `tauri android init` has not run.
     expect(MANIFEST_SCRIPT).toContain("never invents a project");
   });

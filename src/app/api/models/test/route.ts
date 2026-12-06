@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/firebase/session";
+import { adminDb } from "@/lib/firebase/admin";
+import { ensureAccounts } from "@/lib/ai/accounts";
 import { cloudflareCredentials, testCloudflareModel } from "@/lib/ai/cloudflare";
-import { routeForModel } from "@/lib/ai/config";
-import { listModelStatus, recordModelProbeResult } from "@/lib/ai/models/pool";
+import { mainGatewayRoute, routeForModel } from "@/lib/ai/config";
+import { adminMainModelKey, listModelStatus, recordModelProbeResult } from "@/lib/ai/models/pool";
 import { modelByKey } from "@/lib/ai/models/registry";
 import { PROBE_STATE_LABEL, type ModelProbeState } from "@/lib/ai/models/types";
 import { AIProviderError, sanitizeProviderDetail } from "@/lib/ai/provider-error";
@@ -41,6 +43,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "BAD_REQUEST" }, { status: 400 });
   }
 
+  await ensureAccounts(adminDb());
+  if (body.model_key === adminMainModelKey()) {
+    const route = mainGatewayRoute();
+    if (!route) return NextResponse.json({ error: "MODEL_NOT_FOUND" }, { status: 404 });
+    const started = Date.now();
+    let ok = false;
+    try { ok = await route.client.healthCheck(route.model); } catch { /* report a failed check without upstream secrets */ }
+    const model = (await listModelStatus()).find((entry) => entry.key === body.model_key) ?? null;
+    return NextResponse.json({ ok, model_key: body.model_key, model, status_code: ok ? "available" : "temporarily_unavailable", status_label: ok ? "Available" : "Temporarily unavailable", latency_ms: Date.now() - started, detail: ok ? "The model responded to a live check." : "The live check failed. Review provider settings." }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const spec = modelByKey(body.model_key);
   if (!spec) {
     return NextResponse.json({ error: "MODEL_NOT_FOUND" }, { status: 404 });

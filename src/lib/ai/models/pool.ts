@@ -8,10 +8,12 @@
 // Temporary discovery errors are NEVER cached as permanent unavailability.
 
 import "server-only";
+import { createHash } from "node:crypto";
 import { adminDb, nowTs, type Db } from "@/lib/firebase/admin";
 import { fetchModelCatalog } from "@/lib/ai/model-catalog";
 import { QORVYNA_MODEL_BASE_URL } from "@/lib/ai/model";
-import { ensureAccounts } from "@/lib/ai/accounts";
+import { ensureAccounts, mainGatewayAccount } from "@/lib/ai/accounts";
+import { providerInfo } from "@/lib/ai/provider-types";
 import { customRouteTargets } from "@/lib/server/provider-vault";
 import {
   cloudflareConfigured,
@@ -19,13 +21,11 @@ import {
   probeCloudflareCatalog,
   testCloudflareModel,
 } from "@/lib/ai/cloudflare";
-import { hostedProviderKey, mainGatewayRoute, qorvynaModelRoute, routeForModel, type AIRouteTarget } from "@/lib/ai/config";
+import { hostedProviderKey, mainGatewayRoute, routeForModel, type AIRouteTarget } from "@/lib/ai/config";
 import {
-  CLOUDFLARE_MODEL_KEY,
   DEFAULT_MODEL_KEY,
   MODEL_REGISTRY,
   defaultModel,
-  modelById,
   sanitizeModelKeys,
   type ModelSpec,
 } from "@/lib/ai/models/registry";
@@ -450,6 +450,45 @@ const REASON: Record<ModelAvailability, string> = {
   unverified: "The provider's model list could not be read, so this model is not used.",
 };
 
+/** Stable per-account/model key: changing the main model never silently changes a manual selection. */
+export function adminMainModelKey(): string | null {
+  const account = mainGatewayAccount();
+  if (!account?.model) return null;
+  return `admin-${createHash("sha256").update(`${account.id}\0${account.baseUrl}\0${account.model}`).digest("hex").slice(0, 24)}`;
+}
+
+const mainCatalogCache = new Map<string, { until: number; status: ModelStatus }>();
+async function adminMainStatus(refresh = false): Promise<ModelStatus | null> {
+  const account = mainGatewayAccount();
+  const route = mainGatewayRoute();
+  const key = adminMainModelKey();
+  if (!account?.model || !route || !key) return null;
+  const hit = mainCatalogCache.get(key);
+  if (!refresh && hit && hit.until > Date.now()) return hit.status;
+  let availability: ModelAvailability = "unverified";
+  let state: ModelProbeState = "temporarily_unavailable";
+  let reason = "The provider catalog could not be checked.";
+  try {
+    const catalog = await route.client.listModels?.();
+    if (catalog) {
+      const found = catalog.some((item) => item.id === account.model || (account.provider === "google" && item.id === account.model?.replace(/^models\//, "")));
+      availability = found ? "available" : "not_offered";
+      state = found ? "available" : "model_not_found";
+      reason = found ? "Listed by the provider; test the connection to verify a response." : "The provider catalog does not list this model for this account.";
+    }
+  } catch { /* do not expose provider error bodies or credentials */ }
+  const status: ModelStatus = {
+    key, label: account.model, summary: "Administrator-selected main model", model_id: account.model,
+    provider: providerInfo(account.provider)?.label ?? account.label, availability, reason, is_default: true,
+    strengths: [], context_tokens: 0, max_output_tokens: 0, streaming: Boolean(route.client.streamChat),
+    tool_calling: route.client.supportsToolCalls === true, structured_output: false, status_code: state,
+    status_label: PROBE_STATE_LABEL[state], supported_modes: [], last_tested_at: null, last_error: null, diagnostic_hint: null,
+  };
+  mainCatalogCache.set(key, { until: Date.now() + (availability === "unverified" ? 10_000 : 60_000), status });
+  if (mainCatalogCache.size > 50) mainCatalogCache.delete(mainCatalogCache.keys().next().value!);
+  return status;
+}
+
 /** Every registered model with its real, current status. No credentials. */
 export async function listModelStatus(opts: { refresh?: boolean } = {}): Promise<ModelStatus[]> {
   const [catalog, cfCatalog, persisted] = await Promise.all([
@@ -468,7 +507,7 @@ export async function listModelStatus(opts: { refresh?: boolean } = {}): Promise
   // "Dedicated" describes the HOSTED route for the default model, so it must
   // not be inferred from the primary route (which may be Cloudflare).
   const dedicated = routeForModel(defaultModel())?.providerId === "gpt-oss";
-  return MODEL_REGISTRY.map((spec, index) => {
+  const registered: ModelStatus[] = MODEL_REGISTRY.map((spec, index) => {
     const evalResult = availabilityOf(spec, catalog, cfCatalog);
     const cooling = cooldownRemainingMs(spec.key);
     const rateLimited = evalResult.availability === "available" && cooling > 0;
@@ -498,6 +537,8 @@ export async function listModelStatus(opts: { refresh?: boolean } = {}): Promise
       diagnostic_hint: evalResult.diagnosticHint,
     };
   });
+  const main = await adminMainStatus(opts.refresh);
+  return main ? [main, ...registered] : registered;
 }
 
 export async function getPoolPreference(d: Db, uid: string): Promise<PoolPreference> {
@@ -506,20 +547,21 @@ export async function getPoolPreference(d: Db, uid: string): Promise<PoolPrefere
     const data = snap.exists ? snap.data()! : null;
     if (!data) return { auto: true, enabled: [] };
     const enabled = sanitizeModelKeys(data.enabled);
-    return { auto: data.auto !== false || enabled.length === 0, enabled };
+    return { auto: data.auto !== false, enabled };
   } catch {
     return { auto: true, enabled: [] };
   }
 }
 
 export async function setPoolPreference(d: Db, uid: string, input: { auto: boolean; enabled: unknown }): Promise<PoolPreference> {
+  await ensureAccounts(d);
   const enabled = sanitizeModelKeys(input.enabled).slice(0, MAX_ACTIVE_MODELS);
-  if (!input.auto && enabled.length === 0) throw new Error("EMPTY_MODEL_POOL");
+  if (Array.isArray(input.enabled) && input.enabled.length > 0 && enabled.length === 0) throw new Error("MODEL_UNAVAILABLE");
   // Only models that are really available can be enabled.
-  const available = new Set((await listModelStatus()).filter((model) => model.availability === "available").map((model) => model.key));
-  const usable = enabled.filter((key) => available.has(key));
-  if (!input.auto && usable.length === 0) throw new Error("MODEL_UNAVAILABLE");
-  const preference: PoolPreference = { auto: input.auto, enabled: usable };
+  const [statuses, previous] = await Promise.all([listModelStatus(), getPoolPreference(d, uid)]);
+  const available = new Set(statuses.filter((model) => model.availability === "available").map((model) => model.key));
+  if (!input.auto && enabled.some((key) => !available.has(key) && !previous.enabled.includes(key))) throw new Error("MODEL_UNAVAILABLE");
+  const preference: PoolPreference = { auto: input.auto, enabled };
   await d.collection(COLLECTION).doc(uid).set({ ...preference, updated_at: nowTs() }, { merge: true });
   return preference;
 }
@@ -571,7 +613,7 @@ export async function resolvePool(
   await ensureAccounts(d);
   const statuses = await listModelStatus();
   const preference: PoolPreference = override && (override.auto !== undefined || override.enabled !== undefined)
-    ? { auto: override.auto === true || sanitizeModelKeys(override.enabled).length === 0, enabled: sanitizeModelKeys(override.enabled) }
+    ? { auto: override.auto !== false, enabled: sanitizeModelKeys(override.enabled) }
     : d && uid ? await getPoolPreference(d, uid) : { auto: true, enabled: [] };
   const manual = !preference.auto;
   const intent: RouteIntent = options.intent ?? "conversation";
@@ -582,6 +624,7 @@ export async function resolvePool(
 
   const routeFor = (key: string): AIRouteTarget | null => {
     const status = available.get(key);
+    if (key === adminMainModelKey()) return status?.availability === "available" ? mainGatewayRoute() : null;
     const spec = MODEL_REGISTRY.find((model) => model.key === key);
     if (!status || !spec || status.availability !== "available") return null;
     const route = routeForModel(spec);
@@ -590,7 +633,7 @@ export async function resolvePool(
 
   const targets: AIRouteTarget[] = [];
   const skipped: ResolvedPool["skipped"] = [];
-  let degraded: ResolvedPool["degraded"] = null;
+  const degraded: ResolvedPool["degraded"] = null;
 
   if (manual) {
     // Manual selection: exactly the user's models, in the user's order.
@@ -608,23 +651,9 @@ export async function resolvePool(
         });
       }
     }
-    // Never silently substitute GPT OSS when the user explicitly locked only
-    // Cloudflare GLM (`auto: false`, `enabled: ["glm-4.7-flash"]`). For other
-    // unavailable models in a manual pool, fall back to the default route and
-    // report `skipped` transparently.
-    const explicitGlmOnly = preference.enabled.length === 1 && preference.enabled[0] === CLOUDFLARE_MODEL_KEY;
-    if (!targets.length && !explicitGlmOnly && !options.strictSelection) {
-      const fallback = qorvynaModelRoute();
-      if (fallback) {
-        targets.push(fallback);
-        degraded = {
-          wanted: preference.enabled.map((key) => MODEL_REGISTRY.find((m) => m.key === key)?.label ?? key).join(", ") || "your selection",
-          used: modelById(fallback.model)?.label ?? fallback.model,
-          detail: "Your selected model was not available, so this answer used the default route.",
-        };
-      }
-    }
-    return { targets: [...customTargets, ...targets].slice(0, MAX_ACTIVE_MODELS), auto: false, skipped, intent, reason: options.reason ?? "Manual model selection", manual, degraded };
+    // Manual selection is a strict allowlist: no unselected fallback or
+    // user-provider route may be injected behind the user's back.
+    return { targets: targets.slice(0, MAX_ACTIVE_MODELS), auto: false, skipped, intent, reason: options.reason ?? "Manual model selection", manual, degraded };
   }
 
   // Default to the primary model for all request classes. Cloudflare remains
@@ -647,7 +676,7 @@ export async function resolvePool(
   }
 
   return {
-    targets: [...customTargets, ...targets].slice(0, MAX_ACTIVE_MODELS),
+    targets: (main ? [main, ...customTargets, ...targets.filter((target) => target !== main)] : [...customTargets, ...targets]).slice(0, MAX_ACTIVE_MODELS),
     auto: true,
     skipped,
     intent,

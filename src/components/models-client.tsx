@@ -8,7 +8,7 @@ import { Activity, Check, RefreshCw, Sparkles, X } from "lucide-react";
 import { Alert, Badge, Button, Card, Spinner } from "@/components/ui";
 import { VerifiedTimeText } from "@/components/local-time";
 import { cn } from "@/lib/utils";
-import { onModelPoolChange, saveModelPool, testModelConnection, visualStateForModel } from "@/components/model-picker";
+import { activeModelKeys, onModelPoolChange, saveModelPool, testModelConnection, visualStateForModel } from "@/components/model-picker";
 import { STRENGTH_LABEL, type ModelStatus, type PoolPreference } from "@/lib/ai/models/types";
 
 type DefaultModel = { health: "online" | "unavailable" | "not-configured" | "unchecked"; error: string | null; checked_at: string };
@@ -78,11 +78,11 @@ export function ModelsClient({ showChatLink = true }: { showChatLink?: boolean }
   }
   function toggle(key: string) {
     if (!data) return;
-    const base = pool.auto ? [] : pool.enabled;
+    const base = pool.auto ? activeModelKeys(data) : pool.enabled;
     const enabling = !base.includes(key);
     const next = base.includes(key) ? base.filter((item) => item !== key) : [...base, key];
     if (next.length > data.max_active) { setError(`Up to ${data.max_active} models can work together on one request.`); return; }
-    const saved = apply(next.length ? { auto: false, enabled: next } : { auto: true, enabled: [] }, key);
+    const saved = apply({ auto: false, enabled: next }, key);
     // Turning a model on verifies it live so its "Last verified" timestamp is
     // recorded server-side immediately, not left as "Not tested yet".
     void saved.then((ok) => {
@@ -199,6 +199,7 @@ export function ModelsClient({ showChatLink = true }: { showChatLink?: boolean }
     {loading && !data ? <div className="space-y-3" aria-busy="true">{[0, 1, 2].map((item) => <div key={item} className="h-28 animate-pulse rounded-2xl bg-surface-2/60" />)}</div> : null}
 
     {data ? <>
+      {!pool.auto && pool.enabled.length === 0 ? <Alert tone="warning">No models are selected. Turn one on or use Auto to send AI requests.</Alert> : null}
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <Sparkles size={18} className={cn("mt-0.5 shrink-0", pool.auto ? "text-accent" : "text-ink-3")} />
@@ -221,7 +222,7 @@ export function ModelsClient({ showChatLink = true }: { showChatLink?: boolean }
       <ul className="space-y-3">
         {data.models.map((model) => {
           const usable = model.availability === "available";
-          const on = usable && (pool.auto || pool.enabled.includes(model.key));
+          const on = pool.auto ? usable && activeModelKeys(data).includes(model.key) : pool.enabled.includes(model.key);
           const isTesting = testingKey === model.key;
           const visual = visualStateForModel(model, isTesting);
           const feedback = testFeedback[model.key];
@@ -253,7 +254,7 @@ export function ModelsClient({ showChatLink = true }: { showChatLink?: boolean }
                     {isTesting ? "Testing…" : "Test connection"}
                   </Button>
                   <button
-                    type="button" role="switch" aria-checked={on} aria-label={`Use ${model.label}`} disabled={!usable || saving === model.key}
+                    type="button" role="switch" aria-checked={on} aria-label={`Use ${model.label}`} disabled={(!usable && !on) || saving === model.key}
                     onClick={() => toggle(model.key)}
                     className={cn("relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50", on ? "bg-accent-solid" : "bg-surface-2 ring-1 ring-inset ring-border")}
                   >
@@ -282,8 +283,8 @@ export function ModelsClient({ showChatLink = true }: { showChatLink?: boolean }
               <dl className="grid gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-ink-3 sm:grid-cols-2">
                 <div><dt className="inline">Provider: </dt><dd className="inline text-ink-2">{model.provider}</dd></div>
                 <div className="min-w-0"><dt className="inline">Model ID: </dt><dd className="inline break-all font-mono text-ink-2">{model.model_id}</dd></div>
-                <div><dt className="inline">Context window: </dt><dd className="inline text-ink-2">{model.context_tokens.toLocaleString("en-US")} tokens</dd></div>
-                <div><dt className="inline">Longest reply: </dt><dd className="inline text-ink-2">{model.max_output_tokens.toLocaleString("en-US")} tokens</dd></div>
+                <div><dt className="inline">Context window: </dt><dd className="inline text-ink-2">{model.context_tokens ? `${model.context_tokens.toLocaleString("en-US")} tokens` : "Not reported"}</dd></div>
+                <div><dt className="inline">Longest reply: </dt><dd className="inline text-ink-2">{model.max_output_tokens ? `${model.max_output_tokens.toLocaleString("en-US")} tokens` : "Not reported"}</dd></div>
                 <div><dt className="inline">Supported modes: </dt><dd className="inline text-ink-2">{model.supported_modes?.join(", ") || "chat, agent"}</dd></div>
                 <div>
                   <dt className="inline">Last verified: </dt>

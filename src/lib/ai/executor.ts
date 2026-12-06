@@ -13,6 +13,7 @@
 import type { AIMessage, AIProviderRequest, AIProviderResponse } from "@/lib/ai/groq";
 import { AIConfigurationError, type AIRouteTarget } from "@/lib/ai/config";
 import { isRegisteredModelId, modelById } from "@/lib/ai/models/registry";
+import { isTrustedConfiguredTarget } from "@/lib/ai/trusted-targets";
 import { recordModelProbeResult } from "@/lib/ai/models/pool";
 import { AIProviderError, logProviderFailure, providerErrorFromException } from "@/lib/ai/provider-error";
 import { recordProviderCall } from "@/lib/ai/provider-latency";
@@ -166,13 +167,13 @@ async function aggregateStream(target: AIRouteTarget, request: RequestOptions): 
 
 /**
  * Last line of defence: one call goes to exactly one route, and only to a
- * model in the registry. Choosing between models (and falling back from one to
+ * model in the registry or a trusted server-configured route. Choosing between models (and falling back from one to
  * another) is the orchestrator's job, never an accident of this function.
  */
 function soleRoute(targets: AIRouteTarget[], coding: boolean): AIRouteTarget {
   const target = targets[0];
   if (!target) throw new AIConfigurationError(coding);
-  if (targets.length !== 1 || !isRegisteredModelId(target.model)) {
+  if (targets.length !== 1 || (!isRegisteredModelId(target.model) && !isTrustedConfiguredTarget(target))) {
     throw new Error(`Refusing to send a request to ${targets.length} route(s) / unregistered model "${target.model}".`);
   }
   return target;

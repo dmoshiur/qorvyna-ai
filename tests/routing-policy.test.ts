@@ -151,7 +151,8 @@ describe("Phase 5 — resolvePool", () => {
     const pool = await resolvePool(null, null, { auto: false, enabled: ["qwen3-32b"] }, { intent: "conversation" });
     // The catalog above lists only the OSS models, so qwen is not offered.
     expect(pool.skipped.some((entry) => entry.key === "qwen3-32b")).toBe(true);
-    expect(pool.degraded?.detail).toContain("not available");
+    expect(pool.targets).toEqual([]);
+    expect(pool.degraded).toBeNull();
   });
 });
 

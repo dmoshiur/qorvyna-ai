@@ -649,14 +649,17 @@ export async function updateStoredAccount(d: Db, docId: string, patch: { label?:
  * Exactly one account can be main: every other account's flag is cleared.
  * Only providers listed in MAIN_GATEWAY_PROVIDERS (Arena AI) qualify.
  */
-export async function setMainGateway(d: Db, docId: string | null): Promise<void> {
+export async function setMainGateway(d: Db, docId: string | null, selectedModel?: string): Promise<void> {
+  const model = selectedModel === undefined ? undefined : sanitizeGatewayModel(selectedModel);
+  if (selectedModel !== undefined && !model) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
   if (docId) {
     const snap = await d.collection(COLLECTION).doc(docId).get();
-    const data = snap.data() as { provider?: string } | undefined;
+    const data = snap.data() as { provider?: string; model?: string } | undefined;
     if (!snap.exists || !data?.provider) throw new RpcError("NOT_FOUND", 404);
     if (!canBeMainGateway(data.provider)) {
       throw new RpcError("INVALID_PROVIDER", 400, `${providerInfo(data.provider)?.label ?? "This provider"} cannot be the main AI gateway.`);
     }
+    if (!model && !sanitizeGatewayModel(data.model) && !defaultGatewayModel(data.provider)) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Set a model ID before making this account main.");
   }
   const all = await d.collection(COLLECTION).get();
   await Promise.all(
@@ -666,7 +669,7 @@ export async function setMainGateway(d: Db, docId: string | null): Promise<void>
       if (wantMain) {
         // Promoting an account also enables it — a disabled main gateway would
         // silently route nothing.
-        await d.collection(COLLECTION).doc(doc.id).set({ main: true, enabled: true, updated_at: nowTs() }, { merge: true });
+        await d.collection(COLLECTION).doc(doc.id).set({ main: true, enabled: true, ...(model ? { model } : {}), updated_at: nowTs() }, { merge: true });
         return;
       }
       if (!isMain) return;

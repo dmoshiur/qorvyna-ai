@@ -138,8 +138,10 @@ export function modelLabel(id: string): string {
 /** Keep only known keys, de-duplicated, in registry order. */
 export function sanitizeModelKeys(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  const wanted = new Set(value.map(String));
-  return MODEL_REGISTRY.filter((spec) => wanted.has(spec.key)).map((spec) => spec.key);
+  const wanted = new Set(value.filter((item): item is string => typeof item === "string"));
+  const registered = MODEL_REGISTRY.filter((spec) => wanted.has(spec.key)).map((spec) => spec.key);
+  const admin = [...wanted].filter((key) => /^admin-[a-f0-9]{24}$/.test(key));
+  return [...admin, ...registered];
 }
 /** Scheduling budget, with the optional per-deployment override. */
 export function modelTpm(spec: ModelSpec, env: Record<string, string | undefined> = process.env): number {
