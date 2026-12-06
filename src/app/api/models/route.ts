@@ -3,6 +3,7 @@ import { z } from "zod";
 import { adminDb } from "@/lib/firebase/admin";
 import { getSessionUser } from "@/lib/firebase/session";
 import { qorvynaModelRoute, qorvynaModelStatus } from "@/lib/ai/config";
+import { ensureAccounts } from "@/lib/ai/accounts";
 import { QORVYNA_MODEL } from "@/lib/ai/model";
 import { providerPublicCode } from "@/lib/ai/provider-error";
 import { MAX_ACTIVE_MODELS, getPoolPreference, listModelStatus, probeModelForRefresh, setPoolPreference } from "@/lib/ai/models/pool";
@@ -24,6 +25,8 @@ export async function GET(request: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
   const check = new URL(request.url).searchParams.get("check") === "1";
+  const d = adminDb();
+  await ensureAccounts(d);
   const status = qorvynaModelStatus();
   const route = qorvynaModelRoute();
   let health: "online" | "unavailable" | "not-configured" | "unchecked" = route ? "unchecked" : "not-configured";
@@ -36,7 +39,6 @@ export async function GET(request: Request) {
       error = providerPublicCode(cause);
     }
   }
-  const d = adminDb();
   // "Refresh status" re-probes every configured model so each "Last verified"
   // timestamp reflects a real, current connectivity check — not just badges.
   if (check) {

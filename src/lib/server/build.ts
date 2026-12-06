@@ -455,7 +455,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       // routing-priority order. Stages write or repair real project files, so
       // the model team (who the Agent prompt names) stays code-capable.
       fallbackPool = resolved.targets;
-      const capable = fallbackPool.filter((target) => modelById(target.model)?.strengths.includes("coding"));
+      const capable = fallbackPool.filter((target) => !modelById(target.model) || modelById(target.model)?.strengths.includes("coding"));
       team = capable.length ? capable : fallbackPool.slice(0, 1);
       if (fallbackPool.length <= 1) note("generate", "info", NO_FALLBACK_HINT);
       return team;

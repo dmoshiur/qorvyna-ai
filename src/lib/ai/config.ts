@@ -12,6 +12,8 @@ import "server-only";
 import type { Db } from "@/lib/firebase/admin";
 import { GroqProvider, type AIProvider } from "@/lib/ai/groq";
 import { createOpenAICompatibleProvider } from "@/lib/ai/openai";
+import { createGeminiProvider } from "@/lib/ai/gemini";
+import { trustConfiguredTarget } from "@/lib/ai/trusted-targets";
 import { CloudflareProvider, cloudflareCredentials, cloudflareConfigured } from "@/lib/ai/cloudflare";
 import type { WorkloadTier } from "@/lib/ai/router";
 import type { AIProviderName } from "@/lib/ai/provider-error";
@@ -117,13 +119,15 @@ export function mainGatewayRoute(): AIRouteTarget | null {
   const account = mainGatewayAccount();
   if (!account?.model) return null;
   const label = providerInfo(account.provider)?.label ?? account.label;
-  return {
-    provider: "OpenAI",
+  return trustConfiguredTarget({
+    provider: account.provider === "google" ? "Google" : account.provider === "groq" ? "Groq" : "OpenAI",
     providerId: account.provider,
     model: account.model,
-    client: createOpenAICompatibleProvider({ apiKey: account.key, baseUrl: account.baseUrl, label: `${label} · ${account.model}`, model: account.model }),
+    client: account.provider === "google"
+      ? createGeminiProvider({ apiKey: account.key, baseUrl: account.baseUrl })
+      : createOpenAICompatibleProvider({ apiKey: account.key, baseUrl: account.baseUrl, label: `${label} · ${account.model}`, model: account.model }),
     tier: "high",
-  };
+  });
 }
 
 /**

@@ -525,7 +525,8 @@ describe("gateway end to end", () => {
     const statuses = await listModelStatus({ refresh: true });
     const by = Object.fromEntries(statuses.map((model) => [model.key, model.availability]));
     expect(by).toMatchObject({ "gpt-oss-120b": "available", "qwen3-32b": "available", "llama-3.3-70b": "not_offered", "gpt-oss-20b": "not_offered" });
-    const saved = await setPoolPreference(stub as unknown as Db, "multi-model-user", { auto: false, enabled: ["qwen3-32b", "llama-3.3-70b"] });
+    await expect(setPoolPreference(stub as unknown as Db, "multi-model-user", { auto: false, enabled: ["qwen3-32b", "llama-3.3-70b"] })).rejects.toThrow("MODEL_UNAVAILABLE");
+    const saved = await setPoolPreference(stub as unknown as Db, "multi-model-user", { auto: false, enabled: ["qwen3-32b"] });
     expect(saved).toEqual({ auto: false, enabled: ["qwen3-32b"] });
     await expect(setPoolPreference(stub as unknown as Db, "multi-model-user", { auto: false, enabled: ["llama-3.3-70b"] })).rejects.toThrow("MODEL_UNAVAILABLE");
     expect(MAX_ACTIVE_MODELS).toBe(4);
@@ -548,11 +549,12 @@ describe("gateway end to end", () => {
     expect(saved.status).toBe(200);
     const after = await (await getModels(new Request("http://localhost:3000/api/models"))).json() as { pool: unknown };
     expect(after.pool).toEqual({ auto: false, enabled: ["gpt-oss-120b", "qwen3-32b"] });
-    expect((await put({ auto: false, enabled: [] })).status).toBe(400);
     expect((await put({ auto: "yes" })).status).toBe(400);
     // The saved selection is what the gateway uses.
     const pool = await resolvePool(stub as unknown as Db, "multi-model-user");
     expect(pool.targets.map((item) => item.model)).toEqual([QORVYNA_MODEL_ID, QWEN]);
+    expect((await put({ auto: false, enabled: [] })).status).toBe(200);
+    expect((await resolvePool(stub as unknown as Db, "multi-model-user")).targets).toEqual([]);
   });
 
   it("three models produce ONE answer: two specialists in parallel, then the coordinator's synthesis", async () => {
@@ -626,9 +628,8 @@ describe("gateway end to end", () => {
   it("a client cannot force a model that is not available", async () => {
     catalog = [QORVYNA_MODEL_ID];
     const res = await chat(QUESTION, { models: { auto: false, enabled: ["qwen3-32b"] }, model: "made-up", provider: "elsewhere" });
-    expect(res.done).toBe(true);
-    expect(requests.map((request) => request.model)).toEqual([QORVYNA_MODEL_ID]);
-    expect(res.steps.some((step) => step.label === "Qwen 3 32B is not available")).toBe(true);
+    expect(res.done).toBe(false);
+    expect(requests).toHaveLength(0);
   });
 
   it("separate answers on request: each model's own reply, labelled, with no synthesis call", async () => {

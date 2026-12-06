@@ -20,6 +20,7 @@ import Link from "next/link";
 import { Activity, Check, ChevronDown, Layers, Loader2, RefreshCw, Search, Settings2, Sparkles } from "lucide-react";
 import { Popover } from "@/components/popover";
 import { cn } from "@/lib/utils";
+import { modelByKey } from "@/lib/ai/models/registry";
 import {
   PROBE_STATE_LABEL,
   STRENGTH_LABEL,
@@ -168,7 +169,13 @@ export function filterModels(models: ModelStatus[], query: string): ModelStatus[
 export function activeModelKeys(data: ModelPoolPayload | null): string[] {
   if (!data) return [];
   const available = data.models.filter((model) => model.availability === "available").map((model) => model.key);
-  if (data.pool.auto) return available.slice(0, data.max_active);
+  if (data.pool.auto) {
+    const order = { primary: 0, fallback: 1, artifact: 2, specialist: 3 };
+    return available.sort((a, b) => {
+      const left = modelByKey(a); const right = modelByKey(b);
+      return (left ? order[left.tier] : -1) - (right ? order[right.tier] : -1) || (left?.coordinatorRank ?? 0) - (right?.coordinatorRank ?? 0);
+    }).slice(0, data.max_active);
+  }
   return data.pool.enabled.filter((key) => available.includes(key));
 }
 
@@ -205,12 +212,12 @@ function ModelPanel({ data, setData, onReload, loadFailed }: { data: ModelPoolPa
   }
 
   function toggle(model: ModelStatus) {
-    if (!data || model.availability !== "available") return;
-    const base = pool.auto ? [] : pool.enabled.filter((key) => data.models.some((item) => item.key === key && item.availability === "available"));
+    if (!data || (model.availability !== "available" && (pool.auto || !pool.enabled.includes(model.key)))) return;
+    const base = pool.auto ? active : pool.enabled;
     const next = base.includes(model.key) ? base.filter((key) => key !== model.key) : [...base, model.key];
     if (next.length > data.max_active) { setError(`Up to ${data.max_active} models can work together. Turn one off first.`); return; }
     const enabling = !base.includes(model.key);
-    void apply(next.length ? { auto: false, enabled: next } : { auto: true, enabled: [] }).then((ok) => {
+    void apply({ auto: false, enabled: next }).then((ok) => {
       if (ok && enabling) void runTest(model);
     });
   }
@@ -313,8 +320,8 @@ function ModelPanel({ data, setData, onReload, loadFailed }: { data: ModelPoolPa
 
             {shown.map((model) => {
               const usable = model.availability === "available";
-              const selected = usable && active.includes(model.key);
-              const chosen = selected && !pool.auto;
+              const selected = pool.auto ? usable && active.includes(model.key) : pool.enabled.includes(model.key);
+              const chosen = selected;
               const isTesting = testingKey === model.key;
               const state = visualStateForModel(model, isTesting);
               const capabilities = [
@@ -335,13 +342,13 @@ function ModelPanel({ data, setData, onReload, loadFailed }: { data: ModelPoolPa
                     data-model-row
                     role="checkbox"
                     aria-checked={chosen}
-                    aria-disabled={!usable}
-                    disabled={!usable}
+                    aria-disabled={!usable && !chosen}
+                    disabled={!usable && !chosen}
                     onClick={() => toggle(model)}
                     title={usable ? undefined : model.reason || "This model is not available on this deployment."}
                     className={cn(
                       "flex min-w-0 flex-1 items-start gap-3 text-left focus-visible:outline-none",
-                      !usable && "cursor-not-allowed",
+                      !usable && !chosen && "cursor-not-allowed",
                     )}
                   >
                     <span className={cn("mt-1 grid h-5 w-5 shrink-0 place-items-center rounded-md border", chosen ? "border-accent-solid bg-accent-solid text-accent-ink" : "border-border-strong")} aria-hidden="true">
@@ -391,7 +398,7 @@ function ModelPanel({ data, setData, onReload, loadFailed }: { data: ModelPoolPa
         <p aria-live="polite" className="px-1 pb-1.5 text-[12px] text-danger empty:hidden">{error}</p>
         <div className="flex items-center justify-between gap-2">
           <p className="min-w-0 truncate px-1 text-[12px] text-ink-3">
-            {saving ? <span className="inline-flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Saving…</span>
+            {!saving && data && !pool.auto && !pool.enabled.length ? "No models selected" : saving ? <span className="inline-flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" aria-hidden="true" /> Saving…</span>
               : data ? `${active.length} active · Chat and Agent` : ""}
           </p>
           <Link href="/models" className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-ink-2 hover:bg-surface-2 hover:text-ink">

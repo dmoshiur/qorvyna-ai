@@ -1,4 +1,5 @@
 import "server-only";
+import { trustConfiguredTarget } from "@/lib/ai/trusted-targets";
 
 // =============================================================================
 // Bring-your-own model providers (Issue 8).
@@ -258,14 +259,14 @@ export async function customRouteTargets(d: Db, uid: string): Promise<AIRouteTar
       continue;
     }
     for (const model of data.models) {
-      targets.push({
+      targets.push(trustConfiguredTarget({
         provider: "OpenAI" as AIProviderName,
         providerId: `custom:${doc.id}`,
         model: model.id,
         client: createOpenAICompatibleProvider({ apiKey: key, baseUrl: data.base_url, label: `${data.name} · ${model.label}`, model: model.id }),
         tier: "high",
         contextTokens: 128_000,
-      });
+      }));
     }
   }
   return targets;

@@ -47,7 +47,7 @@ describe("Phase 9 — the service is declared, not assumed", () => {
   });
 
   it("is idempotent so re-running cannot duplicate the service", () => {
-    expect(MANIFEST_SCRIPT).toContain("already declared");
+    expect(MANIFEST_SCRIPT).toContain('if (manifest.includes(`android:name="${name}"`)) return { manifest, changed: false };');
   });
 });
 

@@ -161,11 +161,6 @@ export function ProviderAccounts() {
     return () => clearInterval(timer);
   }, [load]);
 
-  // Keep the base URL field in sync with the selected provider preset.
-  useEffect(() => {
-    setBaseUrl((current) => (current.trim() === PROVIDERS[providerType].defaultBaseUrl ? PROVIDERS[providerType].defaultBaseUrl : current));
-  }, [providerType]);
-
   const act = async (id: string, action: string, payload: Record<string, unknown>) => {
     setBusy(id);
     try {
@@ -227,14 +222,14 @@ export function ProviderAccounts() {
         </div>
         {mainStored ? (
           <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">
-            Every AI request goes to <span className="font-semibold text-ink">{mainStored.label}</span> first, using model{" "}
-            <span className="font-mono text-ink">{mainStored.model}</span>. Cloudflare Workers AI and Groq / GPT OSS stay as automatic fallback when it fails.
+            Auto routing tries <span className="font-semibold text-ink">{mainStored.label}</span> first, using model{" "}
+            <span className="font-mono text-ink">{mainStored.model}</span>. Configured alternatives remain available as fallback. Manual selections are respected.
             {!mainStored.enabled || (mainLive === null && mainStored.readable) ? <span className="mt-1 block text-warning">This account is disabled or not loaded yet, so default routing is used until it is enabled.</span> : null}
             {!mainStored.readable ? <span className="mt-1 block text-danger">The stored key cannot be decrypted on this deployment, so default routing is used. Remove the account and add the key again.</span> : null}
           </p>
         ) : (
           <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">
-            No main gateway is set — requests use the default routing (Cloudflare Workers AI when configured, then Groq / GPT OSS). Add an <span className="font-semibold text-ink">Arena AI</span> account below and choose <span className="font-semibold text-ink">Make main</span> to send all AI traffic through the Arena AI API.
+            No main gateway is set. Add a supported provider account and model below, then choose <span className="font-semibold text-ink">Make main</span>.
           </p>
         )}
       </Card>
@@ -378,7 +373,7 @@ export function ProviderAccounts() {
               onSubmit={(event) => { event.preventDefault(); void act("new", "admin_provider_account_add", { label, provider: providerType, base_url: baseUrl, api_key: apiKey, ...(canBeMainGateway(providerType) ? { model: gatewayModel } : {}) }); }}
             >
               <Field label="Provider" htmlFor="provider-account-provider">
-                <Select id="provider-account-provider" value={providerType} onChange={(event) => { setProviderType(event.target.value as ProviderType); setProbeInline(null); }}>
+                <Select id="provider-account-provider" value={providerType} onChange={(event) => { const next = event.target.value as ProviderType; setBaseUrl(PROVIDERS[next].defaultBaseUrl); setApiKey(""); setGatewayModel(""); setProviderType(next); setProbeInline(null); }}>
                   {Object.values(PROVIDERS).map((entry) => (
                     <option key={entry.type} value={entry.type}>{entry.label}</option>
                   ))}
@@ -397,7 +392,7 @@ export function ProviderAccounts() {
                 <Field
                   label="Chat model"
                   htmlFor="provider-account-model"
-                  hint={`Used when this account is the main gateway. Leave empty for ${defaultGatewayModel(providerType)} (Arena Router picks a model per request), or enter a direct model ID from “Test connection”.`}
+                  hint={providerType === "arena" ? `Used when this account is main. Leave empty for ${defaultGatewayModel(providerType)}, or enter a model ID from “Test connection”.` : "Enter a model ID from the provider. It is required before this account can be made main."}
                 >
                   <Input id="provider-account-model" value={gatewayModel} onChange={(event) => setGatewayModel(event.target.value)} placeholder={defaultGatewayModel(providerType)} maxLength={220} />
                 </Field>
@@ -419,7 +414,7 @@ export function ProviderAccounts() {
       <Card className="p-4 sm:p-5">
         <h3 className="text-[14px] font-semibold text-ink">Models for a provider</h3>
         <p className="mt-1 text-[12.5px] leading-relaxed text-ink-2">
-          Save model IDs for a provider account. These entries are not yet selectable in Chat or Agent; only the main gateway model is routed. Use “Test” on an account to see the models the provider offers this key.
+          Save model IDs for a provider account. Choose “Make main” on a supported model to route automatic requests to it first. Use “Test” on an account to check what the provider offers. Anthropic accounts cannot be selected as main until a chat adapter is available.
         </p>
         {stored.length === 0 ? (
           <p className="mt-4 rounded-lg border border-border bg-surface-2 px-3 py-3 text-[12.5px] text-ink-2">Add a provider account first, then attach models to it here.</p>
@@ -444,7 +439,11 @@ export function ProviderAccounts() {
                         <span className="min-w-0 truncate font-mono text-[12px] text-ink">{model.model_id}</span>
                       </div>
                       <p className="mt-1 truncate text-[11.5px] text-ink-3">{model.label}{model.context_tokens ? ` · ${model.context_tokens.toLocaleString("en-US")} context` : ""}</p>
-                      <span className="mt-1.5 flex gap-1.5">
+                      <span className="mt-1.5 flex flex-wrap gap-1.5">
+                        {stored.find((item) => item.id === model.account_id)?.can_be_main && model.enabled ? <Button variant="ghost" disabled={busy !== null} onClick={() => {
+                          const account = stored.find((item) => item.id === model.account_id);
+                          if (account) void act(`model-main-${model.doc_id}`, "admin_provider_account_set_main", { doc_id: account.doc_id, model_doc_id: model.doc_id });
+                        }}>Make main</Button> : null}
                         <Button variant="ghost" disabled={busy === `model-${model.model_id}`} onClick={() => void act(`model-${model.model_id}`, "admin_provider_model_update", { model_id: model.doc_id, enabled: !model.enabled })}>
                           {model.enabled ? "Disable" : "Enable"}
                         </Button>

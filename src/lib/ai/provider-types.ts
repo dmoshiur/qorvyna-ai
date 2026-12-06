@@ -26,7 +26,7 @@ export const ARENA_DEFAULT_MODEL = "coding-router-preview";
  * a main gateway is set, every AI request is sent to it first and the existing
  * providers (Cloudflare / Groq / dedicated endpoint) remain automatic fallback.
  */
-export const MAIN_GATEWAY_PROVIDERS: readonly ProviderType[] = ["arena"];
+export const MAIN_GATEWAY_PROVIDERS: readonly ProviderType[] = ["arena", "openai", "groq", "google", "openai_compatible"];
 
 export function canBeMainGateway(type: string): boolean {
   return (MAIN_GATEWAY_PROVIDERS as readonly string[]).includes(type);

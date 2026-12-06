@@ -472,9 +472,8 @@ describe("the removed integrations are gone from the codebase", () => {
     // The admin panel manages provider credentials and catalogs for any
     // provider family; that is configuration, not runtime routing. The
     // single-model rule above still holds for every model request path.
-    // gemini.ts joins the allowlist as the Gemini credential/authentication
-    // adapter for that configuration surface — it serves no chat route.
-    const adminProviderFiles = /src\/(lib\/ai\/(provider-types|providers|provider-models|accounts|gemini)\.ts|components\/admin\/(provider-accounts|ai-config-tabs)\.tsx)$/;
+    // Explicitly configured admin main gateways may now route through Gemini.
+    const adminProviderFiles = /src\/(lib\/ai\/(provider-types|providers|provider-models|accounts|gemini|config)\.ts|components\/admin\/(provider-accounts|ai-config-tabs)\.tsx)$/;
     // User-requested Gemini Live is a separate consented media session. It
     // must not change the existing text-chat/agent provider routing policy.
     const liveMediaFiles = /^src\/(app\/api\/voice\/live-token\/route\.ts|components\/voice\/live-conversation\.tsx|lib\/voice\/live-(audio|config)\.ts)$/;

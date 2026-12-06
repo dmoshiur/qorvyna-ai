@@ -76,8 +76,9 @@ describe("Arena AI provider type", () => {
     expect(ARENA_DEFAULT_BASE_URL).toBe("https://api.arena.ai/v1");
     expect(ARENA_DEFAULT_MODEL).toBe("coding-router-preview");
     expect(canBeMainGateway("arena")).toBe(true);
-    expect(canBeMainGateway("openai")).toBe(false);
-    expect(canBeMainGateway("groq")).toBe(false);
+    expect(canBeMainGateway("openai")).toBe(true);
+    expect(canBeMainGateway("groq")).toBe(true);
+    expect(canBeMainGateway("anthropic")).toBe(false);
   });
 
   it("validates key shape only (no fixed prefix) and rejects malformed keys", () => {
@@ -110,7 +111,7 @@ describe("main gateway storage", () => {
     expect(JSON.stringify(raw)).not.toContain(ARENA_KEY);
   });
 
-  it("only one account can be main, and non-Arena providers are refused", async () => {
+  it("only one account can be main, and a model is required", async () => {
     const a = await addStoredAccount(db, { label: "Arena A", apiKey: ARENA_KEY, addedBy: "u", provider: "arena" });
     const b = await addStoredAccount(db, { label: "Arena B", apiKey: "arena_" + "z".repeat(32), addedBy: "u", provider: "arena", model: "direct-model-1" });
     const o = await addStoredAccount(db, { label: "OpenAI", apiKey: OPENAI_KEY, addedBy: "u", provider: "openai" });
@@ -121,7 +122,9 @@ describe("main gateway storage", () => {
     expect(mainGatewayAccount()?.label).toBe("Arena B");
     expect((await listStoredAccounts(db)).filter((item) => item.main).map((item) => item.label)).toEqual(["Arena B"]);
 
-    await expect(setMainGateway(db, o.doc_id)).rejects.toMatchObject({ code: "INVALID_PROVIDER" });
+    await expect(setMainGateway(db, o.doc_id)).rejects.toMatchObject({ code: "INVALID_PROVIDER_MODEL" });
+    await setMainGateway(db, o.doc_id, "custom-model");
+    expect(mainGatewayAccount()).toMatchObject({ provider: "openai", model: "custom-model" });
     await setMainGateway(db, null);
     expect(mainGatewayAccount()).toBeNull();
   });
@@ -263,4 +266,48 @@ describe("admin RPC", () => {
     const res = await callRpc("admin_provider_account_set_main", { doc_id: null });
     expect(res.status).toBe(403);
   });
+});
+
+describe("admin-selected model routing", () => {
+  it("makes an attached custom model main, lists it after catalog verification and honors manual selection", async () => {
+    const account = await addStoredAccount(db, { label: "Custom", apiKey: "custom_" + "k".repeat(30), addedBy: "u", provider: "openai_compatible", baseUrl: "https://custom.example/v1" });
+    const added = await callRpc("admin_provider_model_add", { account_id: account.id, model_id: "vendor/model-x", provider: "openai_compatible" });
+    const modelDoc = (added.body.data as { model_id: string }).model_id;
+    const result = await callRpc("admin_provider_account_set_main", { doc_id: account.doc_id, model_doc_id: modelDoc });
+    expect(result.status).toBe(200);
+    expect(mainGatewayRoute()).toMatchObject({ providerId: "openai_compatible", model: "vendor/model-x" });
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL) => new Response(JSON.stringify(String(url).endsWith("/models") ? { data: [{ id: "vendor/model-x" }] } : { choices: [{ message: { role: "assistant", content: "configured response" } }] }), { status: 200 })));
+    const { listModelStatus, resolvePool, adminMainModelKey, setPoolPreference } = await import("../src/lib/ai/models/pool");
+    const key = adminMainModelKey()!;
+    expect((await listModelStatus({ refresh: true })).find((m) => m.key === key)).toMatchObject({ model_id: "vendor/model-x", availability: "available" });
+    await setPoolPreference(db, "user", { auto: false, enabled: [key] });
+    const resolved = await resolvePool(db, "user");
+    expect(resolved.targets.map((r) => r.model)).toEqual(["vendor/model-x"]);
+    const { completeWithModel } = await import("../src/lib/ai/executor");
+    expect((await completeWithModel(resolved.targets, { messages: [{ role: "user", content: "hello" }] })).response.content).toBe("configured response");
+    await expect(completeWithModel([{ ...resolved.targets[0] }], { messages: [{ role: "user", content: "hello" }] })).rejects.toThrow("unregistered model");
+    await setMainGateway(db, account.doc_id, "another-model");
+    expect(adminMainModelKey()).not.toBe(key);
+    expect((await resolvePool(db, "user")).targets).toEqual([]);
+  });
+  it("rejects a model attached to a different account", async () => {
+    const a = await addStoredAccount(db, { label: "A", apiKey: ARENA_KEY, addedBy: "u", provider: "arena" });
+    const b = await addStoredAccount(db, { label: "B", apiKey: OPENAI_KEY, addedBy: "u", provider: "openai" });
+    const added = await callRpc("admin_provider_model_add", { account_id: a.id, model_id: "model-x", provider: "arena" });
+    const result = await callRpc("admin_provider_account_set_main", { doc_id: b.doc_id, model_doc_id: (added.body.data as { model_id: string }).model_id });
+    expect(result.status).toBe(400);
+    expect(mainGatewayAccount()).toBeNull();
+  });
+});
+
+it("exposes the configured Arena main model in the Models API without exposing the key", async () => {
+  const account = await addStoredAccount(db, { label: "Arena", apiKey: ARENA_KEY, addedBy: "u", provider: "arena", model: "example-arena-model" });
+  await setMainGateway(db, account.doc_id);
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: [{ id: "example-arena-model" }] }), { status: 200 })));
+  const { GET } = await import("../src/app/api/models/route");
+  const response = await GET(new Request("https://example.com/api/models"));
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.models).toEqual(expect.arrayContaining([expect.objectContaining({ model_id: "example-arena-model", provider: "Arena AI", availability: "available" })]));
+  expect(JSON.stringify(body)).not.toContain(ARENA_KEY);
 });
