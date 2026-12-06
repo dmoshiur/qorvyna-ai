@@ -63,7 +63,7 @@ export interface AIProvider {
   streamChat?(req: AIProviderRequest): AsyncGenerator<string>;
   /** Real reachability check against the upstream API (never cached, never faked). */
   healthCheck(model?: string): Promise<boolean>;
-  listModels?(): Promise<CatalogModel[]>;
+  listModels?(options?: { refresh?: boolean }): Promise<CatalogModel[]>;
 }
 
 export class GroqProvider implements AIProvider {

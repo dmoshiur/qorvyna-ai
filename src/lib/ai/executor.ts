@@ -179,12 +179,26 @@ function soleRoute(targets: AIRouteTarget[], coding: boolean): AIRouteTarget {
   return target;
 }
 
+/** Limit requested output to the registered window without silently truncating
+ * source files, system instructions or tool transcripts. Oversized inputs fail
+ * clearly instead of sending an invalid request or inventing missing code. */
+export function fitConfiguredContext(target: AIRouteTarget, request: RequestOptions): RequestOptions {
+  const window = target.contextTokens;
+  if (!window) return request;
+  const text = request.messages.reduce((n, m) => n + m.content.length + JSON.stringify(m.tool_calls ?? "").length + 16, 0) + (request.tools ? JSON.stringify(request.tools).length : 0);
+  const inputEstimate = Math.ceil(text / 4);
+  const remaining = Math.floor(window - inputEstimate - 256);
+  if (remaining < 128) throw new AIProviderError({ provider: target.provider, model: target.model, type: "invalid_request", code: "AI_CONTEXT_LIMIT", detail: `Request exceeds the selected model's ${window}-token context. Shorten the conversation or reduce project context and retry.` });
+  return { ...request, maxTokens: Math.max(1, Math.min(request.maxTokens ?? 1024, remaining, Math.floor(window * 0.5))) };
+}
+
 /** Completion used by Agent mode, builds and non-streaming chat. */
 export async function completeWithModel(
   targets: AIRouteTarget[],
   request: RequestOptions,
 ): Promise<CompletedAIResponse> {
   const target = soleRoute(targets, true);
+  request = fitConfiguredContext(target, request);
   let lastError: AIProviderError | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (budgetExhausted(request.deadlineAt) && lastError) throw lastError;
@@ -254,6 +268,7 @@ export async function* streamWithModel(
   onStart?: (target: AIRouteTarget) => void,
 ): AsyncGenerator<{ delta: string; target: AIRouteTarget }> {
   const target = soleRoute(targets, false);
+  request = fitConfiguredContext(target, request);
   let lastError: AIProviderError | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let yielded = false;

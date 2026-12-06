@@ -41,6 +41,7 @@ export async function GET() {
         ai: createAIRoutes(false).length ? "unavailable" : "not-configured",
         codingAi: createAIRoutes(true).length ? "unavailable" : "not-configured",
         imageAi: "unknown",
+        aiScope: "configured-provider-health-not-user-selection",
         checkedAt,
       },
       { status: 503 },
@@ -101,6 +102,7 @@ export async function GET() {
     codingAi,
     ...(codingProvider ? { aiProvider: codingProvider, aiModel: codingModel, codingProvider, codingModel } : {}),
     imageAi,
+    aiScope: "configured-provider-health-not-user-selection",
     checkedAt,
   }, { status: ok ? 200 : 503 });
 }

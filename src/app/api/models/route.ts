@@ -45,7 +45,7 @@ export async function GET(request: Request) {
     await Promise.all(MODEL_REGISTRY.map((spec) => probeModelForRefresh(spec)));
   }
   const [models, pool, settings, customProviders] = await Promise.all([
-    listModelStatus({ refresh: check }),
+    listModelStatus({ refresh: check, db: d }),
     getPoolPreference(d, user.uid),
     d.collection("user_security_settings").doc(user.uid).get().catch(() => null),
     listUserProviders(d, user.uid).catch(() => []),

@@ -4,8 +4,9 @@ import { getSessionUser } from "@/lib/firebase/session";
 import { adminDb } from "@/lib/firebase/admin";
 import { ensureAccounts } from "@/lib/ai/accounts";
 import { cloudflareCredentials, testCloudflareModel } from "@/lib/ai/cloudflare";
-import { mainGatewayRoute, routeForModel } from "@/lib/ai/config";
-import { adminMainModelKey, listModelStatus, recordModelProbeResult } from "@/lib/ai/models/pool";
+import { routeForModel } from "@/lib/ai/config";
+import { listModelStatus, recordModelProbeResult } from "@/lib/ai/models/pool";
+import { configuredModelEntries } from "@/lib/ai/configured-models";
 import { modelByKey } from "@/lib/ai/models/registry";
 import { PROBE_STATE_LABEL, type ModelProbeState } from "@/lib/ai/models/types";
 import { AIProviderError, sanitizeProviderDetail } from "@/lib/ai/provider-error";
@@ -44,14 +45,15 @@ export async function POST(request: Request) {
   }
 
   await ensureAccounts(adminDb());
-  if (body.model_key === adminMainModelKey()) {
-    const route = mainGatewayRoute();
-    if (!route) return NextResponse.json({ error: "MODEL_NOT_FOUND" }, { status: 404 });
+  if (body.model_key.startsWith("admin-")) {
+    const entry = (await configuredModelEntries(adminDb(), true)).find((item) => item.status.key === body.model_key);
+    if (!entry) return NextResponse.json({ error: "MODEL_NOT_FOUND" }, { status: 404 });
+    if (!entry.route) return NextResponse.json({ ok: false, model_key: body.model_key, model: entry.status, status_code: entry.status.status_code, status_label: entry.status.status_label, detail: entry.status.reason }, { headers: { "Cache-Control": "private, no-store" } });
     const started = Date.now();
     let ok = false;
-    try { ok = await route.client.healthCheck(route.model); } catch { /* report a failed check without upstream secrets */ }
-    const model = (await listModelStatus()).find((entry) => entry.key === body.model_key) ?? null;
-    return NextResponse.json({ ok, model_key: body.model_key, model, status_code: ok ? "available" : "temporarily_unavailable", status_label: ok ? "Available" : "Temporarily unavailable", latency_ms: Date.now() - started, detail: ok ? "The model responded to a live check." : "The live check failed. Review provider settings." }, { headers: { "Cache-Control": "private, no-store" } });
+    try { ok = await entry.route.client.healthCheck(entry.route.model); } catch { /* no upstream secrets in response */ }
+    await recordModelProbeResult(body.model_key, { ok, state: ok ? "available" : "temporarily_unavailable", code: ok ? "OK" : "PROVIDER_PROBE_FAILED", message: ok ? "The model responded to a live check." : "Live model check failed; review provider and model settings.", status: null });
+    return NextResponse.json({ ok, model_key: body.model_key, model: entry.status, status_code: ok ? "available" : "temporarily_unavailable", status_label: ok ? "Available" : "Temporarily unavailable", latency_ms: Date.now() - started, detail: ok ? "The model responded to a live check." : "The live check failed. Review provider and model settings." }, { headers: { "Cache-Control": "private, no-store" } });
   }
   const spec = modelByKey(body.model_key);
   if (!spec) {

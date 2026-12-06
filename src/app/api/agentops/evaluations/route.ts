@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { mutationCsrfResponse } from "@/lib/server/request-security";
-import { createAIRoutesFromDb } from "@/lib/ai/config";
+import { resolvePool } from "@/lib/ai/models/pool";
 import { completeWithModel } from "@/lib/ai/executor";
 import { defaultModel } from "@/lib/ai/models/registry";
 import {
@@ -415,12 +415,12 @@ export async function POST(req: NextRequest) {
     }
 
     // action === "run_live": execute against the real configured AI route.
-    const routes = await createAIRoutesFromDb(db);
+    const routes = (await resolvePool(db, user.uid)).targets.slice(0, 1);
     if (!routes.length) {
       return NextResponse.json(
         {
           error: "AI_NOT_CONFIGURED",
-          message: "No live AI provider credential is configured on this server to execute live evaluation prompts.",
+          message: "No selected model is available for live evaluation. Enable an available model in Models and retry.",
         },
         { status: 503 },
       );

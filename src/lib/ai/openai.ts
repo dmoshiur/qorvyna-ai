@@ -118,7 +118,7 @@ export class OpenAICompatibleProvider implements AIProvider {
     return body;
   }
 
-  async listModels() { return (await fetchModelCatalog({ baseUrl: this.baseUrl, apiKey: this.apiKey })).models; }
+  async listModels(options?: { refresh?: boolean }) { return (await fetchModelCatalog({ baseUrl: this.baseUrl, apiKey: this.apiKey, refresh: options?.refresh })).models; }
   async verifyModel(model: string) { await verifyCatalogModel({ baseUrl: this.baseUrl, apiKey: this.apiKey }, model); }
 
   async healthCheck(): Promise<boolean> {

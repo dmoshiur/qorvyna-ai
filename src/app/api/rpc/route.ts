@@ -908,17 +908,9 @@ const ACTIONS: Record<string, Handler> = {
   admin_provider_account_set_main: async (d, u, b) => {
     if (!(await rpc.hasPermission(d, u.uid, "system.settings"))) throw new RpcError("PERMISSION_DENIED", 403);
     const docId = b.doc_id === null || b.doc_id === "" ? null : z.string().min(1).max(128).parse(b.doc_id);
-    let selectedModel: string | undefined;
-    if (b.model_doc_id !== undefined) {
-      if (!docId) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
-      const modelRef = z.string().min(1).max(128).parse(b.model_doc_id);
-      const [modelSnap, accountSnap] = await Promise.all([d.collection("provider_models").doc(modelRef).get(), d.collection("provider_accounts").doc(docId).get()]);
-      const model = modelSnap.data();
-      const account = accountSnap.data();
-      if (!modelSnap.exists || !accountSnap.exists || model?.enabled === false || model?.account_id !== account?.account_id || typeof model?.model_id !== "string") throw new RpcError("INVALID_PROVIDER_MODEL", 400);
-      selectedModel = model.model_id;
-    }
-    await providerAccounts.setMainGateway(d, docId, selectedModel);
+    const modelDocId = b.model_doc_id === undefined ? undefined : z.string().min(1).max(128).parse(b.model_doc_id);
+    if (modelDocId && !docId) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
+    await providerAccounts.setMainGateway(d, docId, undefined, modelDocId);
     await rpc.logAudit(d, u.uid, docId ? "provider_account_set_main" : "provider_account_cleared_main", "provider_accounts", docId ?? "", "", {});
     return { ok: true, main: docId };
   },
