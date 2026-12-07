@@ -41,7 +41,19 @@ export function ServerProblem({
           </Button>
         ) : null}
         {failure.action === "sign-in" ? (
-          <Button variant="outline" onClick={() => router.push("/login")} className="!min-h-8 !px-3 !py-1 text-xs">
+          <Button
+            variant="outline"
+            onClick={() => {
+              // Go through the server-side verifier before opening /login.
+              // The middleware can only inspect the cookie's JWT expiry, so a
+              // revoked-but-not-yet-expired cookie can otherwise bounce
+              // /login straight back to /chat. A full navigation also ensures
+              // the cookie deletion response is applied before auth restores.
+              const next = `${window.location.pathname}${window.location.search}` || "/chat";
+              window.location.assign(`/api/auth/clear-session?next=${encodeURIComponent(next)}`);
+            }}
+            className="!min-h-8 !px-3 !py-1 text-xs"
+          >
             Sign in
           </Button>
         ) : null}

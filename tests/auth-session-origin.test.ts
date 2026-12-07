@@ -259,12 +259,12 @@ describe("reverse-proxy wiring", () => {
     }));
     const { GET } = await import("@/app/api/auth/clear-session/route");
 
-    const invalidReq = new NextRequest("http://0.0.0.0:3000/api/auth/clear-session?next=/login", {
+    const invalidReq = new NextRequest("http://0.0.0.0:3000/api/auth/clear-session?next=%2Fchat%3Fmode%3Dagent", {
       headers: { cookie: "__session=bad-token" },
     });
     const resInvalid = await GET(invalidReq);
     expect(resInvalid.status).toBe(307);
-    expect(resInvalid.headers.get("location")).toBe("/login");
+    expect(resInvalid.headers.get("location")).toBe("/login?next=%2Fchat%3Fmode%3Dagent");
     expect(resInvalid.headers.get("set-cookie")).toContain("__session=");
     expect(resInvalid.headers.get("set-cookie")).toContain("Max-Age=0");
 
