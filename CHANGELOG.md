@@ -2,6 +2,17 @@
 
 Notable changes to QORVYNA. Newest first.
 
+## Custom local model gateways: "Make main" fixed, and a self-hosted model now works on its own
+
+- **Make main failed** on a Custom OpenAI-compatible (or OpenAI) account with "The model ID must be between 1 and 220 characters…", because promoting the account required a chat model saved on the account itself — even when models had been added under it in the Models section. **Make main** now selects a model automatically: the account's stored chat model first, then its first enabled registered model. It still fails with a clear message when the account has no model at all.
+- **A configured custom model was never used.** Availability required the endpoint's `GET /models` catalog to list the exact model ID, so a local server without a catalog endpoint (or one that lists the model under a variant ID, like LM Studio's GGUF names) was marked unverifiable and dropped from routing — with every other provider disabled, chat answered 503 `AI_GATEWAY_NOT_CONFIGURED`. Custom OpenAI-compatible endpoints are now verified with a small direct inference request to the configured model ID when the catalog cannot confirm it (cached for two minutes; "Refresh status" re-probes). A model the endpoint genuinely rejects is still reported unavailable, with the endpoint's own reason now shown in auto-routing steps.
+- The admin **Test** action follows the same rule: a working local server with no `/models` endpoint is verified with a direct request to the configured model instead of failing on the missing catalog, and a catalog that lists only variant IDs no longer fails an otherwise-working model.
+- Pasting a `…/chat/completions` URL as the base URL of a custom endpoint is now normalized to the API root (catalog calls no longer hit `…/chat/completions/models`).
+- The admin panel shows the server's specific error (e.g. "Add a model for this provider account first…") instead of a generic mapping.
+- When the main gateway exists but cannot serve, automatic routing reports the reason ("… is not available") instead of failing silently.
+- Removing or disabling the registered model an account was promoted with now moves the main gateway to the account's next enabled model — or clears the promotion when none is left — so Chat, Agent/build routing, health endpoints and the admin panel agree.
+- Tests: `tests/custom-model-gateway.test.ts` (Make-main promotion, catalog-less and variant-ID endpoints, streaming, chat end-to-end, model APIs, fallback ordering, main-selection coherence).
+
 ## Arena AI: fix "Invalid request (HTTP 400)" when testing an account
 
 - An Arena account saved with `https://api.arena.ai` (Arena's Anthropic-format root) sent requests to `/models` and `/chat/completions`, which don't exist there, so Arena answered HTTP 400. Arena hosts are now always mapped to the OpenAI-compatible `https://api.arena.ai/v1`. Accounts that were already saved are corrected when they load, so the key doesn't need to be re-added.

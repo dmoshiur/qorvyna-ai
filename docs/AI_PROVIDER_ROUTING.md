@@ -23,4 +23,14 @@ When a main gateway is set:
 - The chat model defaults to `coding-router-preview` (Arena Router). Any direct model ID from `GET /v1/models` (shown by "Test connection") can be saved per account. Arena notes that direct models need paid or promotional funds.
 - "Use default routing" / "Remove as main" clears it. Account changes reach other server instances within the existing 60 s account cache.
 
-Tests: `npx vitest run tests/arena-gateway.test.ts` (mocked HTTP, no live Arena call).
+## Custom OpenAI-compatible gateways (self-hosted models)
+
+Any self-hosted OpenAI-compatible server (LM Studio, llama.cpp, vLLM, Ollama, a hand-rolled API) can be the ONLY model a deployment uses:
+
+1. Admin → AI → Provider accounts → add the account with provider **Custom OpenAI-compatible**, its base URL (e.g. `http://127.0.0.1:1234/v1`; a pasted `/chat/completions` suffix is stripped automatically) and its API key.
+2. Add the model ID under **Models** for that account (exactly as the server names it).
+3. Click **Make main** on the account — the model is selected automatically (the account's stored chat model, else its first enabled registered model). Chat, Agent, builds and streaming all route to it first; other configured providers stay behind it as fallback.
+
+Availability for custom endpoints is evidence-based, not catalog-gated: a `GET /models` listing is used when the server has one, but a server without a catalog — or one that lists the model under a variant ID — is verified with a small direct inference request to the configured model ID instead (cached for two minutes; "Refresh status" re-probes). If the model itself is rejected by the endpoint, the model is reported unavailable with the endpoint's own reason and is never routed. The admin "Test" action follows the same rule. When every other provider is disabled, the custom model still serves all requests on its own; the models page and chat steps name the reason when a model cannot serve.
+
+Tests: `npx vitest run tests/arena-gateway.test.ts tests/custom-model-gateway.test.ts` (mocked HTTP, no live provider call).

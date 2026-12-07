@@ -141,22 +141,33 @@ export function normalizeBaseUrl(value: string): string {
  * Saving the root (or a full `/chat/completions` URL) made every request hit
  * a non-existent path (`/models`, `/chat/completions`) and Arena answered
  * HTTP 400 — so the Arena host is always mapped to its `/v1` API.
+ *
+ * Self-hosted OpenAI-compatible endpoints get the same treatment in the other
+ * direction: pasting `http://host:1234/v1/chat/completions` (the URL shown in
+ * LM Studio & friends) must not produce catalog calls to
+ * `.../chat/completions/models`, so the chat path suffix is stripped.
  */
 export function normalizeProviderBaseUrl(type: string, value: string): string {
   const base = normalizeBaseUrl(value);
-  if (type !== "arena" || !base) return base;
-  try {
-    const url = new URL(base);
-    if (url.hostname.toLowerCase() !== "api.arena.ai") return base;
-    const path = url.pathname
-      .replace(/\/+$/, "")
-      .replace(/\/(chat\/completions|completions|responses|messages|models)$/i, "")
-      .replace(/^\/anthropic(?=\/|$)/i, "")
-      .replace(/\/+$/, "");
-    return path === "" || path === "/v1" ? `${url.origin}/v1` : `${url.origin}${path}`;
-  } catch {
-    return base;
+  if (!base) return base;
+  if (type === "arena") {
+    try {
+      const url = new URL(base);
+      if (url.hostname.toLowerCase() !== "api.arena.ai") return base;
+      const path = url.pathname
+        .replace(/\/+$/, "")
+        .replace(/\/(chat\/completions|completions|responses|messages|models)$/i, "")
+        .replace(/^\/anthropic(?=\/|$)/i, "")
+        .replace(/\/+$/, "");
+      return path === "" || path === "/v1" ? `${url.origin}/v1` : `${url.origin}${path}`;
+    } catch {
+      return base;
+    }
   }
+  if (type === "openai_compatible") {
+    return base.replace(/\/(chat\/completions|completions|responses)$/i, "").replace(/\/+$/, "");
+  }
+  return base;
 }
 
 /** Last four characters of a key — the only form ever shown after storage. */

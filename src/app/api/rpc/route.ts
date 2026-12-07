@@ -945,6 +945,8 @@ const ACTIONS: Record<string, Handler> = {
     if (!(await rpc.hasPermission(d, u.uid, "system.settings"))) throw new RpcError("PERMISSION_DENIED", 403);
     const modelId = z.string().min(1).max(128).parse(b.model_id);
     await providerModels.updateProviderModel(d, modelId, { label: typeof b.label === "string" ? b.label : undefined, enabled: typeof b.enabled === "boolean" ? b.enabled : undefined });
+    // Disabling a promoted model can move the main gateway to another model.
+    await providerAccounts.ensureAccounts(d, true);
     await rpc.logAudit(d, u.uid, "provider_model_updated", "provider_models", modelId, "", { enabled: typeof b.enabled === "boolean" ? b.enabled : null });
     return { ok: true };
   },
@@ -952,6 +954,8 @@ const ACTIONS: Record<string, Handler> = {
     if (!(await rpc.hasPermission(d, u.uid, "system.settings"))) throw new RpcError("PERMISSION_DENIED", 403);
     const modelId = z.string().min(1).max(128).parse(b.model_id);
     await providerModels.removeProviderModel(d, modelId);
+    // Removing a promoted model moves or clears the main gateway selection.
+    await providerAccounts.ensureAccounts(d, true);
     await rpc.logAudit(d, u.uid, "provider_model_removed", "provider_models", modelId, "", {});
     return { ok: true };
   },
