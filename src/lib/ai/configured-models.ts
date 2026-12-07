@@ -6,6 +6,7 @@ import type { Db } from "@/lib/firebase/admin";
 import { ensureAccounts, listAccounts, listStoredAccounts, mainGatewayAccount, type ProviderAccount } from "@/lib/ai/accounts";
 import { listProviderModels, type StoredProviderModel } from "@/lib/ai/provider-models";
 import { configuredAccountModelRoute, type AIRouteTarget } from "@/lib/ai/config";
+import { AIProviderError, sanitizeProviderDetail } from "@/lib/ai/provider-error";
 import { PROBE_STATE_LABEL, type ModelStatus, type ModelAvailability, type ModelProbeState } from "@/lib/ai/models/types";
 
 /** Compatible with PR #24's main-model key, independent of main flag or label. */
@@ -38,6 +39,54 @@ function readCatalog(account: ProviderAccount, route: AIRouteTarget, refresh: bo
   return value;
 }
 
+/**
+ * Direct inference probe for an administrator-configured model whose provider
+ * catalog could not confirm it. Self-hosted OpenAI-compatible servers (LM
+ * Studio, llama.cpp, vLLM, Ollama, a hand-rolled API…) frequently ship no
+ * `GET /models` listing, or list the model under a variant ID — and a hosted
+ * catalog outage must not disable a model the administrator explicitly chose.
+ * The exact model ID the admin configured is authoritative: one small real
+ * request decides. The verdict is cached briefly like the catalogs.
+ */
+type ProbeVerdict = { at: number; ok: boolean; detail: string; state: ModelProbeState };
+const PROBE_TTL_MS = 120_000;
+const probes = new Map<string, ProbeVerdict>();
+async function directModelProbe(route: AIRouteTarget, refresh: boolean): Promise<ProbeVerdict> {
+  const key = `${route.providerId ?? ""}\0${route.model}`;
+  const cached = probes.get(key);
+  if (!refresh && cached && Date.now() - cached.at < PROBE_TTL_MS) return cached;
+  const verdict = await (async (): Promise<ProbeVerdict> => {
+    try {
+      const response = await route.client.chat({
+        model: route.model,
+        messages: [{ role: "user", content: "Reply with OK." }],
+        maxTokens: 8,
+        temperature: 0,
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.content?.trim()) return { at: Date.now(), ok: true, state: "available", detail: "Verified with a direct inference request to the configured endpoint." };
+      return { at: Date.now(), ok: false, state: "temporarily_unavailable", detail: "The endpoint answered the verification request with an empty response." };
+    } catch (error) {
+      const state: ModelProbeState = error instanceof AIProviderError
+        ? (error.type === "authentication" ? "invalid_credentials"
+          : error.type === "rate_limit" ? "rate_limited"
+          : error.modelUnavailable ? "model_not_found"
+          : "temporarily_unavailable")
+        : "temporarily_unavailable";
+      const detail = error instanceof AIProviderError ? sanitizeProviderDetail(error.detail) : sanitizeProviderDetail(error instanceof Error ? error.message : "Verification request failed.");
+      return { at: Date.now(), ok: false, state, detail };
+    }
+  })();
+  probes.set(key, verdict);
+  if (probes.size > 200) probes.delete(probes.keys().next().value!);
+  return verdict;
+}
+
+export function resetConfiguredModelProbesForTests(): void {
+  probes.clear();
+  catalogs.clear();
+}
+
 /** Read canonical records on each resolution, so disabled or removed entries cannot route from a stale process cache. */
 export async function configuredModelEntries(d: Db | null, refresh = false): Promise<ConfiguredModelEntry[]> {
   if (!d) return [];
@@ -64,9 +113,23 @@ export async function configuredModelEntries(d: Db | null, refresh = false): Pro
       if (route && account) {
         const catalog = await readCatalog(account, route, refresh);
         const catalogId = account.provider === "google" ? model.model_id.replace(/^models\//, "") : model.model_id;
-        if (!catalog) { availability = "unverified"; state = "temporarily_unavailable"; reason = "Provider model catalog could not be checked. Test the provider connection and retry."; }
-        else if (!catalog.ids.has(catalogId)) { availability = "not_offered"; state = "model_not_found"; reason = "The provider does not list this exact model ID. Check the provider catalog and model ID."; }
-        else { availability = "available"; state = "available"; reason = "Listed by the provider; test the model for a live response."; context = model.context_tokens ?? catalog.contexts.get(catalogId) ?? 0; }
+        const listed = catalog?.ids.has(catalogId) === true;
+        if (listed) {
+          availability = "available"; state = "available"; reason = "Listed by the provider; test the model for a live response."; context = model.context_tokens ?? catalog!.contexts.get(catalogId) ?? 0;
+        } else if (account.provider === "openai_compatible") {
+          // Self-hosted OpenAI-compatible endpoints often have no /models
+          // listing, or list variant IDs. The configured model ID is the
+          // authority: settle availability with a real inference request.
+          const probe = await directModelProbe(route, refresh);
+          if (probe.ok) {
+            availability = "available"; state = "available"; reason = probe.detail;
+          } else {
+            availability = catalog ? "not_offered" : "unverified";
+            state = catalog ? "model_not_found" : probe.state;
+            reason = catalog ? `The provider's model list does not include this ID and a direct request failed: ${probe.detail}` : `The provider's model list could not be read and a direct request failed: ${probe.detail}`;
+          }
+        } else if (!catalog) { availability = "unverified"; state = "temporarily_unavailable"; reason = "Provider model catalog could not be checked. Test the provider connection and retry."; }
+        else { availability = "not_offered"; state = "model_not_found"; reason = "The provider does not list this exact model ID. Check the provider catalog and model ID."; }
       }
       // Recreate the trusted target with the final context; do not copy a WeakMap-trusted target.
       route = availability === "available" && account ? configuredAccountModelRoute(account, model.model_id, context || undefined) : null;

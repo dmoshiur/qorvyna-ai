@@ -109,6 +109,15 @@ const ERRORS: Record<string, string> = {
   SECRET_STORAGE_UNAVAILABLE: "Keys cannot be stored encrypted on this deployment. Set PROVIDER_SECRET_KEY, or add the key as GROQ_API_KEY_2 … GROQ_API_KEY_8 in the environment.",
 };
 
+/** Prefer the server's specific explanation (it names the account/model), fall back to the mapped copy. */
+function errorTextOf(cause: unknown, fallback: string): string {
+  const code = errorCodeOf(cause);
+  const mapped = ERRORS[code];
+  const detail = cause instanceof Error ? ((cause as { detail?: string }).detail ?? "") : "";
+  if (detail && detail !== code) return detail;
+  return mapped ?? fallback;
+}
+
 function Meter({ label, remaining, limit }: { label: string; remaining: number | null; limit: number | null }) {
   const known = remaining !== null && limit !== null && limit > 0;
   const percent = known ? Math.max(0, Math.min(100, Math.round((remaining / limit) * 100))) : 0;
@@ -151,7 +160,7 @@ export function ProviderAccounts() {
       const ids = payload.stored.map((item) => item.id);
       setModelAccountId((current) => (current && ids.includes(current) ? current : ids[0] ?? ""));
     } catch (cause) {
-      setError(ERRORS[errorCodeOf(cause)] ?? "Provider accounts could not be loaded.");
+      setError(errorTextOf(cause, "Provider accounts could not be loaded."));
     }
   }, []);
 
@@ -169,7 +178,7 @@ export function ProviderAccounts() {
       if (action === "admin_provider_model_add") { setModelId(""); setModelLabel(""); setModelContext(""); }
       await load();
     } catch (cause) {
-      setError(ERRORS[errorCodeOf(cause)] ?? "That change could not be saved.");
+      setError(errorTextOf(cause, "That change could not be saved."));
     } finally {
       setBusy(null);
     }
@@ -185,7 +194,7 @@ export function ProviderAccounts() {
       // (Verified / Rejected / Unavailable, last test time) reflect it.
       await load();
     } catch (cause) {
-      setError(ERRORS[errorCodeOf(cause)] ?? "That check could not be completed.");
+      setError(errorTextOf(cause, "That check could not be completed."));
     } finally {
       setBusy(null);
     }

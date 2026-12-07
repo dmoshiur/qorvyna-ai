@@ -629,10 +629,12 @@ export async function resolvePool(
     .map((spec) => spec.key);
   // The administrator's MAIN gateway (Admin → AI → Provider accounts →
   // "Make main", e.g. Arena AI) leads automatic routing; the registry models
-  // stay behind it as fallback.
+  // stay behind it as fallback. When the main model exists but cannot serve
+  // right now, say so instead of failing silently.
   const mainEntry = configured.find((entry) => entry.status.is_default);
   const main = mainEntry?.route ?? null;
   if (main) targets.push(main);
+  else if (mainEntry) skipped.push({ key: mainEntry.status.key, label: mainEntry.status.label, reason: mainEntry.status.reason });
   for (const key of orderedKeys) {
     const route = routeFor(key);
     if (route) targets.push(route);

@@ -435,6 +435,9 @@ export function accountStatuses(): AccountStatus[] {
 
 const COLLECTION = "provider_accounts";
 
+/** Collection name of the admin-registered accounts (shared with sibling modules). */
+export const PROVIDER_ACCOUNTS_COLLECTION = COLLECTION;
+
 /** Load admin-registered accounts into memory (cached; safe to call on every request). */
 export async function ensureAccounts(d: Db | null | undefined, force = false): Promise<void> {
   if (!d) return;
@@ -666,15 +669,39 @@ export async function setMainGateway(d: Db, docId: string | null, selectedModel?
     if (docId && (!target || !data?.provider)) throw new RpcError("NOT_FOUND", 404);
     if (data?.provider && !canBeMainGateway(data.provider)) throw new RpcError("INVALID_PROVIDER", 400, `${providerInfo(data.provider)?.label ?? "This provider"} cannot be the main AI gateway.`);
     let model = initialModel;
+    let pickedModelDocId = modelDocId;
     if (modelDocId) {
       const selected = await tx.get(d.collection("provider_models").doc(modelDocId));
       const item = selected.data();
       if (!target || !selected.exists || item?.enabled === false || item?.account_id !== data?.account_id || typeof item?.model_id !== "string" || !sanitizeGatewayModel(item.model_id)) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
       model = sanitizeGatewayModel(item.model_id);
     }
-    if (target && !model && !sanitizeGatewayModel(data?.model) && !defaultGatewayModel(data!.provider!)) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Set a model ID before making this account main.");
+    // The admin "Make main" button promotes the account without naming a
+    // model. Resolve one from what the account already has — its stored chat
+    // model first, then its registered models (the first enabled one, or the
+    // first at all) — so promoting never fails while a usable model exists.
+    if (target && model === undefined) {
+      const storedModel = sanitizeGatewayModel(data?.model);
+      if (storedModel) {
+        model = storedModel;
+      } else if (selectedModel === undefined) {
+        const registered = await tx.get(d.collection("provider_models").where("account_id", "==", String(data?.account_id ?? "")));
+        const usable = registered.docs.filter((doc) => {
+          const item = doc.data() as { enabled?: boolean; model_id?: string } | undefined;
+          return item?.enabled !== false && Boolean(sanitizeGatewayModel(item?.model_id));
+        });
+        const pick = usable[0] ?? null;
+        if (pick) {
+          model = sanitizeGatewayModel((pick.data() as { model_id?: string }).model_id);
+          pickedModelDocId = pick.id;
+        }
+      }
+    }
+    if (target && !model && !sanitizeGatewayModel(data?.model) && !defaultGatewayModel(data!.provider!)) {
+      throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Add a model for this provider account first (Models section), then make the account main.");
+    }
     for (const doc of all.docs) {
-      if (doc.id === docId) tx.set(doc.ref, { main: true, enabled: true, ...(model ? { model } : {}), ...(modelDocId ? { main_model_doc_id: modelDocId } : selectedModel !== undefined ? { main_model_doc_id: null } : {}), updated_at: nowTs() }, { merge: true });
+      if (doc.id === docId) tx.set(doc.ref, { main: true, enabled: true, ...(model ? { model } : {}), ...(pickedModelDocId ? { main_model_doc_id: pickedModelDocId } : selectedModel !== undefined ? { main_model_doc_id: null } : {}), updated_at: nowTs() }, { merge: true });
       else if (doc.data().main === true) tx.set(doc.ref, { main: false, updated_at: nowTs() }, { merge: true });
     }
     tx.set(lock, { updated_at: nowTs() }, { merge: true });

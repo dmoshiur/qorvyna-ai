@@ -73,6 +73,51 @@ function probeFailure(error: string): ProviderProbeResult {
   return { ok: false, models: [], error, status: null, category: "invalid_request", verified: false, detail: null, model_used: null, latency_ms: null };
 }
 
+/**
+ * One real OpenAI-compatible chat request against a named model. Used by the
+ * provider test when the endpoint's model list is missing or incomplete — the
+ * same evidence the gateway itself accepts before routing to the model.
+ */
+async function probeOpenAICompatibleChat(baseUrl: string, apiKey: string, model: string): Promise<{ ok: boolean; status: number | null; detail: string; category: ProviderErrorCategory; latency_ms: number | null }> {
+  const started = Date.now();
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      redirect: "error",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, messages: [{ role: "user", content: "Reply with OK." }], max_tokens: 8, stream: false }),
+      signal: AbortSignal.timeout(15_000),
+      cache: "no-store",
+    });
+    const latency = Math.max(1, Date.now() - started);
+    const body = await response.text().catch(() => "");
+    if (!response.ok) {
+      const classified = classifyHttpStatus(response.status, apiKey);
+      const detail = body ? parseUpstreamDetail(body) : null;
+      return { ok: false, status: response.status, detail: detail ?? classified.error, category: classified.category, latency_ms: latency };
+    }
+    let payload: { choices?: { message?: { content?: unknown } }[] } | null = null;
+    try {
+      payload = JSON.parse(body) as { choices?: { message?: { content?: unknown } }[] };
+    } catch {
+      return { ok: false, status: response.status, detail: "The endpoint returned an invalid chat response.", category: "invalid_request", latency_ms: latency };
+    }
+    const content = payload?.choices?.[0]?.message?.content;
+    const text = typeof content === "string" ? content.trim() : Array.isArray(content) ? content.map((part) => typeof part === "object" && part && typeof (part as { text?: unknown }).text === "string" ? String((part as { text?: unknown }).text) : "").join("") : "";
+    if (!text) return { ok: false, status: response.status, detail: "The endpoint answered the verification request with an empty response.", category: "invalid_request", latency_ms: latency };
+    return { ok: true, status: response.status, detail: "Verified with a direct request to the configured model.", category: "invalid_request", latency_ms: latency };
+  } catch (cause) {
+    const isTimeout = cause instanceof DOMException && (cause.name === "TimeoutError" || cause.name === "AbortError");
+    return {
+      ok: false,
+      status: null,
+      detail: isTimeout ? "The endpoint did not answer within 15 seconds." : sanitizeProviderDetail(cause instanceof Error ? cause.message : "The request to the endpoint failed."),
+      category: isTimeout ? "timeout" : "network",
+      latency_ms: Math.max(1, Date.now() - started),
+    };
+  }
+}
+
 /** HTTP status → category + a sanitized, useful message (no credential material). */
 function classifyHttpStatus(status: number, apiKey = ""): { category: ProviderErrorCategory; error: string } {
   const category = classifyGeminiStatus(status);
@@ -209,6 +254,16 @@ export async function probeProvider(
     if (!response.ok) {
       const classified = classifyHttpStatus(response.status, key);
       const detail = text ? parseUpstreamDetail(text) : null;
+      // Self-hosted OpenAI-compatible servers often ship no /models endpoint.
+      // When the admin named a chat model, verify with a REAL request to it —
+      // a working endpoint must not be reported broken because it has no catalog.
+      if (type === "openai_compatible" && sanitizeGatewayModel(options.model)) {
+        const chatProbe = await probeOpenAICompatibleChat(base, key, sanitizeGatewayModel(options.model)!);
+        if (chatProbe.ok) {
+          return { ok: true, models: [], error: null, status: chatProbe.status, category: null, verified: true, detail: chatProbe.detail, model_used: sanitizeGatewayModel(options.model), latency_ms: chatProbe.latency_ms };
+        }
+        return { ok: false, models: [], status: chatProbe.status, error: `The model list could not be read (${classified.error}) and a direct request to ${sanitizeGatewayModel(options.model)} failed: ${chatProbe.detail}`, category: chatProbe.category, verified: false, detail: chatProbe.detail, model_used: sanitizeGatewayModel(options.model), latency_ms: chatProbe.latency_ms };
+      }
       return {
         ok: false,
         models: [],
@@ -229,9 +284,27 @@ export async function probeProvider(
       return probeFailure("The provider returned an invalid model catalog.");
     }
     const models = parseModelCatalog(payload).map((model) => model.id);
-    if (!models.length) return probeFailure("The provider returned no usable model IDs.");
+    if (!models.length) {
+      // A 200 response with no usable model IDs: the same self-hosted case.
+      if (type === "openai_compatible" && sanitizeGatewayModel(options.model)) {
+        const chatProbe = await probeOpenAICompatibleChat(base, key, sanitizeGatewayModel(options.model)!);
+        if (chatProbe.ok) {
+          return { ok: true, models: [], error: null, status: chatProbe.status, category: null, verified: true, detail: chatProbe.detail, model_used: sanitizeGatewayModel(options.model), latency_ms: chatProbe.latency_ms };
+        }
+      }
+      return probeFailure("The provider returned no usable model IDs.");
+    }
     const chatModel = sanitizeGatewayModel(options.model);
     if (type === "arena" && chatModel) return verifyChatModel(base, key, chatModel, models);
+    if (type === "openai_compatible" && chatModel && !models.includes(chatModel)) {
+      // The catalog lists variant IDs only — verify the configured model with a
+      // real request instead of failing on an exact-match technicality.
+      const chatProbe = await probeOpenAICompatibleChat(base, key, chatModel);
+      if (chatProbe.ok) {
+        return { ok: true, models, error: null, status: response.status, category: null, verified: true, detail: `The model list does not include "${chatModel}" exactly, but a direct request to it succeeded.`, model_used: chatModel, latency_ms: chatProbe.latency_ms };
+      }
+      return { ok: false, models, status: chatProbe.status, error: `The model list does not include "${chatModel}" and a direct request failed: ${chatProbe.detail}`, category: "model_not_found", verified: false, detail: chatProbe.detail, model_used: chatModel, latency_ms: chatProbe.latency_ms };
+    }
     return { ok: true, models, error: null, status: response.status, category: null, verified: true, detail: null, model_used: null, latency_ms: null };
   } catch (cause) {
     const isTimeout = cause instanceof DOMException && (cause.name === "TimeoutError" || cause.name === "AbortError");

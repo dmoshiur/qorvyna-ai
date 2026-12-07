@@ -17,6 +17,7 @@ import type { Db } from "@/lib/firebase/admin";
 import { nowTs } from "@/lib/firebase/admin";
 import { RpcError } from "@/lib/server/errors";
 import { providerInfo, type ProviderType } from "@/lib/ai/providers";
+import { PROVIDER_ACCOUNTS_COLLECTION } from "@/lib/ai/accounts";
 
 export const PROVIDER_MODELS_COLLECTION = "provider_models";
 
@@ -110,16 +111,43 @@ export async function updateProviderModel(d: Db, modelRefId: string, patch: { la
   const ref = d.collection(PROVIDER_MODELS_COLLECTION).doc(modelRefId);
   const snap = await ref.get();
   if (!snap.exists) throw new RpcError("NOT_FOUND", 404);
+  const before = snap.data() as { account_id?: string } | undefined;
   await ref.set({
     ...(typeof patch.label === "string" ? { label: patch.label.trim().slice(0, 80) } : {}),
     ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
     updated_at: nowTs(),
   }, { merge: true });
+  if (patch.enabled === false) await reconcileAccountMainModel(d, String(before?.account_id ?? ""), modelRefId);
+}
+
+/**
+ * Keep the MAIN-gateway selection coherent when a registered model goes away
+ * (removed, or disabled): if `modelRefId` is the model an account was promoted
+ * with, promote the account's next enabled model — or clear the selection, so
+ * routing, the health endpoints and the admin panel all agree the model is
+ * gone instead of leaving a ghost main gateway behind it.
+ */
+async function reconcileAccountMainModel(d: Db, accountId: string, modelRefId: string): Promise<void> {
+  if (!accountId) return;
+  const accounts = await d.collection(PROVIDER_ACCOUNTS_COLLECTION).where("account_id", "==", accountId).get();
+  const target = accounts.docs.find((doc) => (doc.data() as { main_model_doc_id?: string } | undefined)?.main_model_doc_id === modelRefId);
+  if (!target) return;
+  const remaining = (await listProviderModels(d)).filter((model) => model.account_id === accountId && model.enabled && model.doc_id !== modelRefId);
+  const next = remaining[0] ?? null;
+  await target.ref.set(
+    {
+      ...(next ? { model: next.model_id, main_model_doc_id: next.doc_id } : { model: "", main: false, main_model_doc_id: null }),
+      updated_at: nowTs(),
+    },
+    { merge: true },
+  );
 }
 
 export async function removeProviderModel(d: Db, modelRefId: string): Promise<void> {
   const ref = d.collection(PROVIDER_MODELS_COLLECTION).doc(modelRefId);
   const snap = await ref.get();
   if (!snap.exists) throw new RpcError("NOT_FOUND", 404);
+  const removed = snap.data() as { account_id?: string; model_id?: string } | undefined;
   await ref.delete();
+  await reconcileAccountMainModel(d, String(removed?.account_id ?? ""), modelRefId);
 }
