@@ -26,6 +26,12 @@ export type SessionUser = {
   scopes?: string[];
 };
 
+type AuthTokenClaims = { email_verified?: boolean; firebase?: { sign_in_provider?: string } };
+
+export function requiresVerifiedEmail(claims: AuthTokenClaims): boolean {
+  return claims.firebase?.sign_in_provider === "password" && claims.email_verified !== true;
+}
+
 /** Exchange a fresh client ID token for a session cookie. Returns cookie options. */
 export async function createSessionCookie(idToken: string): Promise<string> {
   return adminAuth().createSessionCookie(idToken, { expiresIn: SESSION_MAX_AGE_SECONDS * 1000 });
@@ -34,6 +40,7 @@ export async function createSessionCookie(idToken: string): Promise<string> {
 /** Verify the session cookie → Firebase decoded claims. Throws on invalid/expired. */
 export async function verifySession(cookieValue: string): Promise<SessionUser> {
   const decoded = await adminAuth().verifySessionCookie(cookieValue, true);
+  if (requiresVerifiedEmail(decoded)) throw new Error("EMAIL_VERIFICATION_REQUIRED");
   return {
     uid: decoded.uid,
     email: decoded.email ?? null,
@@ -54,6 +61,7 @@ export function extractBearerToken(header: string | null | undefined): string | 
  */
 export async function verifyIdToken(idToken: string): Promise<SessionUser> {
   const decoded = await adminAuth().verifyIdToken(idToken, true);
+  if (requiresVerifiedEmail(decoded)) throw new Error("EMAIL_VERIFICATION_REQUIRED");
   return { uid: decoded.uid, email: decoded.email ?? null, emailVerified: decoded.email_verified ?? false };
 }
 

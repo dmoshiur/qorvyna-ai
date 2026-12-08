@@ -6,7 +6,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
-import { createSessionCookie, SESSION_COOKIE, sessionCookieOptions, verifySession } from "@/lib/firebase/session";
+import { createSessionCookie, requiresVerifiedEmail, SESSION_COOKIE, sessionCookieOptions, verifySession } from "@/lib/firebase/session";
 import { ensureUserDocuments, profileOnboardingComplete } from "@/lib/server/rpc";
 import { mutationCsrfResponse } from "@/lib/server/request-security";
 
@@ -57,6 +57,13 @@ export async function POST(req: NextRequest) {
     return noStoreJson(
       { error: { code: "INVALID_TOKEN", message: "The Firebase ID token is invalid or expired; sign in again." } },
       401,
+    );
+  }
+
+  if (requiresVerifiedEmail(decoded)) {
+    return noStoreJson(
+      { error: { code: "EMAIL_VERIFICATION_REQUIRED", message: "Verify your email before signing in." } },
+      403,
     );
   }
 

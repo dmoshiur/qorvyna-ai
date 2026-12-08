@@ -1,6 +1,5 @@
-/// Auth gate + login screen: email/password (and providers enabled in the
-/// Firebase project) via firebase_auth, then straight into the workspace —
-/// no device permission is requested at first login.
+/// Auth gate + login screen: email/password accounts must verify their email
+/// before entering the workspace. No device permission is requested at first login.
 library;
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -18,7 +17,13 @@ class AuthGate extends StatelessWidget {
         if (snap.connectionState == ConnectionState.waiting) {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
-        if (snap.data != null) return HomeScreen(api: MatrixApi.instance);
+        final user = snap.data;
+        if (user != null) {
+          final hasPasswordProvider = user.providerData.any((p) => p.providerId == 'password');
+          if (!hasPasswordProvider || user.emailVerified) {
+            return HomeScreen(api: MatrixApi.instance);
+          }
+        }
         return const LoginScreen();
       },
     );
@@ -36,14 +41,31 @@ class _LoginScreenState extends State<LoginScreen> {
   final _password = TextEditingController();
   bool _busy = false;
   String? _error;
+  String? _notice;
 
   Future<void> _signIn() async {
-    setState(() { _busy = true; _error = null; });
+    setState(() { _busy = true; _error = null; _notice = null; });
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: _email.text.trim(),
         password: _password.text,
       );
+      await credential.user?.reload();
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null && !user.emailVerified) {
+        var sent = false;
+        try {
+          await user.sendEmailVerification();
+          sent = true;
+        } catch (_) {
+          // Keep the account blocked if Firebase cannot send the link.
+        }
+        await FirebaseAuth.instance.signOut();
+        setState(() => _notice = sent
+            ? 'Verify your email using the link we sent, then sign in again.'
+            : 'Your email is not verified yet. We could not send another link; try again later.');
+        return;
+      }
       await MatrixApi.rememberSignedIn();
     } on FirebaseAuthException catch (e) {
       setState(() => _error = e.message ?? 'Sign-in failed');
@@ -53,15 +75,31 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _register() async {
-    setState(() { _busy = true; _error = null; });
+    setState(() { _busy = true; _error = null; _notice = null; });
+    User? createdUser;
     try {
-      await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: _email.text.trim(),
         password: _password.text,
       );
-      await MatrixApi.rememberSignedIn();
+      createdUser = credential.user;
+      await createdUser?.sendEmailVerification();
+      await FirebaseAuth.instance.signOut();
+      setState(() => _notice = 'Verification email sent. Confirm your address before signing in.');
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Registration failed');
+      if (createdUser != null) {
+        await FirebaseAuth.instance.signOut();
+        setState(() => _error = 'Your account was created, but we could not send the verification email. Try signing in later to request another link.');
+      } else {
+        setState(() => _error = e.message ?? 'Registration failed');
+      }
+    } catch (_) {
+      if (createdUser != null) {
+        await FirebaseAuth.instance.signOut();
+        setState(() => _error = 'Your account was created, but we could not send the verification email. Try signing in later to request another link.');
+      } else {
+        setState(() => _error = 'Registration failed');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -87,6 +125,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 12),
                   TextField(controller: _password, obscureText: true, decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder())),
                   if (_error != null) ...[const SizedBox(height: 12), Text(_error!, style: const TextStyle(color: Colors.red))],
+                  if (_notice != null) ...[const SizedBox(height: 12), Text(_notice!, style: const TextStyle(color: Colors.green))],
                   const SizedBox(height: 16),
                   FilledButton(onPressed: _busy ? null : _signIn, child: _busy ? const CircularProgressIndicator() : const Text('Sign in')),
                   const SizedBox(height: 8),

@@ -23,8 +23,8 @@ import { classifyAgentOutput, requestsClarificationFirst, type PendingAgentTask 
 // =============================================================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { adminDb, adminAuth, nowTs } from "@/lib/firebase/admin";
-import { verifySession, type SessionUser } from "@/lib/firebase/session";
+import { adminDb, nowTs } from "@/lib/firebase/admin";
+import { verifyIdToken, verifySession, type SessionUser } from "@/lib/firebase/session";
 import { verifyDeviceCredential, DEVICE_TOKEN_PREFIX, deviceScopeResponse } from "@/lib/firebase/device-session";
 import { redactPII, containsCredentials, leakedPII } from "@/lib/ai/pii";
 import { classify } from "@/lib/ai/domain";
@@ -134,8 +134,7 @@ async function getUser(req: NextRequest): Promise<SessionUser | null> {
   }
   if (bearer && bearer.split(".").length === 3) {
     try {
-      const decoded = await adminAuth().verifyIdToken(bearer, true);
-      return { uid: decoded.uid, email: decoded.email ?? null, emailVerified: decoded.email_verified ?? false };
+      return await verifyIdToken(bearer);
     } catch {
       return null;
     }

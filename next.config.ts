@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Hide Next.js's dev badge in local browser sessions.
+  devIndicators: false,
   // Next otherwise synthesizes an absolute 308 for /s/<slug>/ from the
   // internal upstream origin (often localhost:10000 behind a TLS proxy).
   // Public-site canonicalization is handled by the route using relative Location.

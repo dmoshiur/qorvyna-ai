@@ -1,6 +1,7 @@
 "use client";
 
-// QORVYNA registration: create the Auth account, then go straight into chat.
+// QORVYNA registration: create the Auth account, then require email verification
+// before any authenticated QORVYNA session is established.
 // Profile details (name, photo, optional identity) live in Settings.
 
 import { useEffect, useRef, useState } from "react";
@@ -29,6 +30,7 @@ import {
 } from "@/lib/auth/lifecycle";
 import { useAuthLifecycle } from "@/components/auth/auth-provider";
 import { logAuthDiagnostic } from "@/lib/auth/diagnostics";
+import { emailVerificationActionSettings } from "@/lib/auth/email-verification";
 
 export function RegisterForm() {
   const [busy, setBusy] = useState(false);
@@ -96,27 +98,23 @@ export function RegisterForm() {
     if (!isValidEmail(email.trim())) return setError("Please enter a valid email address.");
     if (password.length < 8) return setError("Password must be at least 8 characters.");
     setBusy(true);
+    let accountCreated = false;
     try {
       const auth = fbAuth();
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      if (fullName.trim()) await updateProfile(cred.user, { displayName: fullName.trim() });
-      await sendEmailVerification(cred.user, { url: `${window.location.origin}/verify?next=/chat` }).catch(() => { /* best effort */ });
-      const session = await mintSessionCookie(cred.user, { forceRefresh: true });
-      if (!recordPostLoginNavigation()) {
-        setLoopBlocked(true);
-        setBusy(false);
-        return;
-      }
-      navigatedRef.current = true;
-      markSessionEstablished({
-        uid: session.uid,
-        onboardingComplete: session.onboarding_complete,
-        profileLoaded: session.profile_loaded,
-        profile: session.profile ?? null,
-      });
-      window.location.replace(postAuthPath(session.onboarding_complete));
+      accountCreated = true;
+      if (fullName.trim()) await updateProfile(cred.user, { displayName: fullName.trim() }).catch(() => {});
+      await sendEmailVerification(cred.user, emailVerificationActionSettings(window.location.origin));
+      setPassword("");
+      setNotice(`We sent a verification link to ${email.trim()}. Verify your email before signing in.`);
+      setBusy(false);
+      return;
     } catch (err) {
       setBusy(false);
+      if (accountCreated) {
+        setError("Your account was created, but we could not send the verification email. Go to sign in and try again to request a new link.");
+        return;
+      }
       const code = (err as { code?: string }).code ?? "";
       if (code === "SESSION_MINT_FAILED" || code === "PROFILE_PROVISION_FAILED" || code === "PROFILE_LOAD_FAILED" || code === "INTERNAL") {
         setSessionRetry(true);

@@ -19,7 +19,13 @@ import { internalLocation, isAuthPage, isPublic } from "@/lib/routing";
 // the redirect can never hop to a differently-configured host (Render primary
 // domain, `NEXT_PUBLIC_APP_URL` apex, …) the way hardcoded absolute URLs did.
 
-type JwtPayload = { exp?: number; role?: string; admin?: boolean; email_verified?: boolean };
+type JwtPayload = {
+  exp?: number;
+  role?: string;
+  admin?: boolean;
+  email_verified?: boolean;
+  firebase?: { sign_in_provider?: string };
+};
 
 /** Cheap UTF-8-safe base64url decode of the JWT payload — NO signature verification. */
 function decodePayload(jwt: string): JwtPayload | null {
@@ -50,7 +56,9 @@ export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const cookie = request.cookies.get(SESSION_COOKIE)?.value;
   const payload = cookie ? decodePayload(cookie) : null;
-  const valid = payload?.exp != null && payload.exp > Date.now() / 1000;
+  const passwordEmailVerified =
+    payload?.firebase?.sign_in_provider !== "password" || payload.email_verified === true;
+  const valid = payload?.exp != null && payload.exp > Date.now() / 1000 && passwordEmailVerified;
 
   // Signed in with a live session cookie → auth pages bounce to the app.
   if (valid && isAuthPage(pathname)) {

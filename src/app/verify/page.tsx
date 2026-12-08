@@ -42,8 +42,20 @@ function VerifyInner() {
         } else {
           const user = await waitForAuthUser(4000);
           if (!user) {
+            if (next.startsWith("/login?") && next.includes("verified=1")) {
+              setStatus("done");
+              setMessage("Email verification finished. Sign in to continue.");
+              setTimeout(() => router.replace(next), 1100);
+              return;
+            }
             setStatus("error");
             setMessage("No verification link found. Check the link from your email, or sign in.");
+            return;
+          }
+          await reload(user);
+          if (!user.emailVerified) {
+            setStatus("error");
+            setMessage("Your email is not verified yet. Open the verification link from your inbox, then sign in.");
             return;
           }
         }

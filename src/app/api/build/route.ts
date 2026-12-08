@@ -13,8 +13,8 @@
 // =============================================================================
 
 import { NextRequest, NextResponse } from "next/server";
-import { adminAuth, adminDb, nowTs } from "@/lib/firebase/admin";
-import { verifySession, type SessionUser } from "@/lib/firebase/session";
+import { adminDb, nowTs } from "@/lib/firebase/admin";
+import { verifyIdToken, verifySession, type SessionUser } from "@/lib/firebase/session";
 import { FirestoreDeploymentProvider } from "@/lib/deploy/firestore-provider";
 import { closeBuildRun, runBuildPipeline, latestBuildRunForProject, readBuildRun, type ImageAssetRequest } from "@/lib/server/build";
 import { sendableVoiceAsset } from "@/lib/server/voice-assets";
@@ -43,8 +43,7 @@ async function getUser(req: NextRequest): Promise<SessionUser | null> {
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (bearer && bearer.split(".").length === 3) {
     try {
-      const decoded = await adminAuth().verifyIdToken(bearer, true);
-      return { uid: decoded.uid, email: decoded.email ?? null, emailVerified: decoded.email_verified ?? false };
+      return await verifyIdToken(bearer);
     } catch {
       return null;
     }

@@ -3,8 +3,7 @@
 //
 // Features:
 //   1. Ordered sender resolution: Primary (`RESEND_FROM_PRIMARY`, default
-//      no-reply@qorvyna.top) -> Fallbacks (`RESEND_FROM_FALLBACKS`, default
-//      no-reply@matrix.thamjj13.top, no-reply@qorvyna.thamjj13.top).
+//      no-reply@qorvyna.online) -> optional fallbacks (`RESEND_FROM_FALLBACKS`).
 //   2. Strict fallback discipline: ONLY falls back to the next configured
 //      sender when Resend specifically rejects the sender address / domain as
 //      unverified or disallowed. Never falls back on bad API key, 429 rate
@@ -21,11 +20,8 @@ import crypto from "node:crypto";
 import { nowTs, type Db } from "@/lib/firebase/admin";
 import { siteOrigin } from "@/lib/seo";
 
-export const DEFAULT_PRIMARY_SENDER = "no-reply@qorvyna.top";
-export const DEFAULT_FALLBACK_SENDERS = [
-  "no-reply@matrix.thamjj13.top",
-  "no-reply@qorvyna.thamjj13.top",
-] as const;
+export const DEFAULT_PRIMARY_SENDER = "no-reply@qorvyna.online";
+export const DEFAULT_FALLBACK_SENDERS: readonly string[] = [];
 
 const PLACEHOLDERS = ["YOUR-", "replace-with", "...", "your-api-key", "example.com"];
 
@@ -118,15 +114,14 @@ export function configuredParentNotificationEmail(): string {
 
 /**
  * Resolve configured sender chain in strict order:
- *   Primary (`RESEND_FROM_PRIMARY` -> default `no-reply@qorvyna.top`)
- *   -> Fallbacks (`RESEND_FROM_FALLBACKS` -> default `no-reply@matrix.thamjj13.top`,
- *      `no-reply@qorvyna.thamjj13.top`, plus legacy `RESEND_FROM_EMAIL` if set).
+ *   Primary (`RESEND_FROM_PRIMARY` -> default `no-reply@qorvyna.online`)
+ *   -> optional fallbacks (`RESEND_FROM_FALLBACKS`; set to `none` to disable).
  *
  * When a test/legacy deployment ONLY sets `RESEND_FROM_EMAIL` without
  * `RESEND_FROM_PRIMARY` / `RESEND_FROM_FALLBACKS`, honor `RESEND_FROM_EMAIL`
  * first if `RESEND_FROM_PRIMARY` is explicitly blank or legacy mode is needed;
  * otherwise `RESEND_FROM_PRIMARY` is primary and `RESEND_FROM_EMAIL` (if valid
- * and distinct) joins fallbacks.
+ * and distinct) joins fallbacks unless fallbacks are explicitly disabled.
  */
 export function resolveSenderCandidates(overrides?: {
   primary?: string;
@@ -139,14 +134,9 @@ export function resolveSenderCandidates(overrides?: {
 
   const hasExplicitPrimary = rawPrimary.trim().length > 0;
   const hasExplicitFallbacks = rawFallbacks.trim().length > 0;
+  const fallbacksDisabled = rawFallbacks.trim().toLowerCase() === "none";
 
-  // Backwards compatibility: if caller explicitly set ONLY legacy RESEND_FROM_EMAIL
-  // and left RESEND_FROM_PRIMARY unset, place legacy first when not default, OR
-  // wait — Phase 4 requires Primary = no-reply@qorvyna.top unless overridden,
-  // and Fallbacks = no-reply@matrix.thamjj13.top, no-reply@qorvyna.thamjj13.top.
-  // If RESEND_FROM_EMAIL is set (e.g. in legacy tests), include it before defaults
-  // ONLY when RESEND_FROM_PRIMARY is empty and RESEND_FROM_FALLBACKS is empty
-  // AND caller requests legacy compatibility, OR append after primary.
+  // Preserve legacy test setups that configure only RESEND_FROM_EMAIL.
   const candidates: SenderCandidate[] = [];
   const seen = new Set<string>();
 
@@ -166,13 +156,13 @@ export function resolveSenderCandidates(overrides?: {
     push(DEFAULT_PRIMARY_SENDER, "primary");
   }
 
-  if (hasExplicitFallbacks) {
+  if (hasExplicitFallbacks && !fallbacksDisabled) {
     for (const entry of rawFallbacks.split(",")) push(entry, "fallback");
-  } else {
+  } else if (!hasExplicitFallbacks) {
     for (const entry of DEFAULT_FALLBACK_SENDERS) push(entry, "fallback");
   }
 
-  if (rawLegacy.trim()) {
+  if (rawLegacy.trim() && !fallbacksDisabled) {
     push(rawLegacy, "fallback");
   }
 

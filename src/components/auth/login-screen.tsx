@@ -11,6 +11,8 @@ import { useSearchParams } from "next/navigation";
 import {
   signInWithEmailAndPassword,
   getMultiFactorResolver,
+  reload,
+  sendEmailVerification,
   type MultiFactorResolver,
 } from "firebase/auth";
 import { TotpMultiFactorGenerator } from "firebase/auth";
@@ -39,6 +41,7 @@ import { Alert, Button, Field, Input, Spinner } from "@/components/ui";
 import { ThemeToggle } from "@/lib/theme";
 import { ServerProblem } from "@/components/server-problem";
 import { failureCopy } from "@/lib/api-errors";
+import { emailVerificationActionSettings } from "@/lib/auth/email-verification";
 
 /** Rendered (instead of any auth form) when the deployment has no Firebase
  *  configuration — authentication honestly cannot work, so we say so. */
@@ -194,6 +197,12 @@ export function LoginForm() {
   const [starting, setStarting] = useState<OAuthProviderId | null>(null);
   const { decision, status, error: lifecycleError, retry, onboardingComplete } = useAuthLifecycle();
 
+  useEffect(() => {
+    if (searchParams.get("verified") === "1") {
+      setNotice("Email verified. You can now sign in.");
+    }
+  }, [searchParams]);
+
   // Navigate exactly once, and only AFTER the lifecycle reports a completed
   // backend session. Never during INITIALIZING — that is what used to bounce
   // visitors back to /login before their session existed.
@@ -217,6 +226,28 @@ export function LoginForm() {
   }, [decision, onboardingComplete, next, status, loopBlocked]);
 
   async function finishSignIn(userOverride?: import("firebase/auth").User) {
+    const user = userOverride ?? fbAuth().currentUser;
+    if (user) {
+      await reload(user);
+      if (!user.emailVerified) {
+        let sent = false;
+        try {
+          await sendEmailVerification(user, emailVerificationActionSettings(window.location.origin));
+          sent = true;
+        } catch {
+          /* The account remains blocked; the user can retry after checking settings. */
+        }
+        setMfa(null);
+        setMfaCode("");
+        setNotice(
+          sent
+            ? `Your email is not verified yet. We sent a new verification link to ${user.email ?? "your email address"}.`
+            : "Your email is not verified yet. We could not send a new link; please try again later.",
+        );
+        setBusy(false);
+        return;
+      }
+    }
     const session = await completeAuthenticatedSession(userOverride);
     if (!recordPostLoginNavigation()) {
       setLoopBlocked(true);

@@ -363,6 +363,23 @@ async function runLifecycle(): Promise<AuthLifecycleState> {
   const effectiveUser: AuthLifecycleUser | null =
     initial.user ?? (currentUser ? { uid: currentUser.uid, email: currentUser.email ?? null } : null);
 
+  if (
+    currentUser &&
+    !currentUser.emailVerified &&
+    currentUser.providerData.some((provider) => provider.providerId === "password")
+  ) {
+    await fetch("/api/auth/session", { method: "DELETE", credentials: "same-origin" }).catch(() => {});
+    setState({
+      status: "UNAUTHENTICATED",
+      user: null,
+      profile: null,
+      profileLoaded: false,
+      onboardingComplete: false,
+      error: null,
+    });
+    return state;
+  }
+
   // 3. Backend session + profile loading. With a Firebase user we verify the
   //    cookie independently first and mint only when missing/invalid.
   if (effectiveUser) {
