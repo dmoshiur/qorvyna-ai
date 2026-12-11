@@ -21,7 +21,7 @@
 // =============================================================================
 
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ArrowUp, Code2, FileCode2, FileText, Globe, Loader2, Mic, Paperclip, Plus, Square, X } from "lucide-react";
+import { ArrowUp, Code2, FileCode2, FileText, Globe, Loader2, Mic, Paperclip, Plus, Square, Video, X } from "lucide-react";
 import { Popover, MenuItem } from "@/components/popover";
 import { VoiceRecordingPanel, VoiceTranscribing } from "@/components/voice-composer";
 import type { RecorderState } from "@/lib/client/use-voice-recorder";
@@ -64,6 +64,8 @@ export function ChatComposer(props: {
   busy: boolean;
   onSend: () => void;
   onStop: () => void;
+  onOpenLive: () => void;
+  liveDisabled?: boolean;
 
   recorderState: RecorderState;
   recorderElapsedMs: number;
@@ -268,6 +270,17 @@ export function ChatComposer(props: {
                 </>
               )}
             </Popover>
+
+            <button
+              type="button"
+              onClick={props.onOpenLive}
+              disabled={props.liveDisabled}
+              aria-label="Open live voice and video"
+              title="Live voice & video"
+              className={cn(ROUND, "text-ink-2 hover:bg-surface-2 hover:text-accent disabled:opacity-40")}
+            >
+              <Video size={18} strokeWidth={1.8} aria-hidden="true" />
+            </button>
 
             <textarea
               ref={textareaRef}

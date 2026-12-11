@@ -13,7 +13,8 @@
 // =============================================================================
 
 import { memo, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, MonitorPlay, RotateCcw } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, Maximize2, MonitorPlay, RotateCcw, X } from "lucide-react";
 import { Markdown } from "@/components/markdown";
 import { ResponseActions, type ChatAction } from "@/components/response-actions";
 import { ArtifactCard, ExportFormatRow, FormatChoice } from "@/components/artifact-panel";
@@ -95,6 +96,7 @@ export const AssistantMessage = memo(function AssistantMessage(props: AssistantM
   const total = versions.length;
   // null = the current answer. A new answer always returns the view to it.
   const [picked, setPicked] = useState<number | null>(null);
+  const [imageExpanded, setImageExpanded] = useState(false);
   useEffect(() => { setPicked(null); }, [total, message.content]);
   const shown = picked === null ? total - 1 : Math.max(0, Math.min(total - 1, picked));
   const viewingEarlier = shown < total - 1;
@@ -145,23 +147,25 @@ export const AssistantMessage = memo(function AssistantMessage(props: AssistantM
 
       {viewingEarlier ? null : (<>
       {message.metadata?.image_data_url ? (
-        // Generated image. `w-full` + `object-contain` keeps it inside the
-        // viewport on mobile — it can never overflow horizontally.
-        <figure className="mt-3 overflow-hidden rounded-[12px] border border-border">
-          <figcaption className="flex items-center justify-between gap-2 border-b border-border bg-surface-2 px-3 py-1.5">
-            <span className="eyebrow">Image</span>
-            <span className="mono text-[10px] text-ink-3">
-              {String(message.metadata.provider ?? "")} {String(message.metadata.model ?? "")}
+        <figure className="qv-image-card mt-4 overflow-hidden rounded-2xl border border-white/10 bg-[#080b14] shadow-[0_24px_80px_-32px_rgba(0,0,0,.8)]">
+          <figcaption className="flex min-h-12 items-center justify-between gap-3 border-b border-white/10 bg-white/[0.025] px-4 py-2.5">
+            <span className="inline-flex items-center gap-2 text-[12px] font-semibold tracking-wide text-white/90"><span className="h-1.5 w-1.5 rounded-full bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,.8)]" /> Image created</span>
+            <span className="truncate font-mono text-[10px] text-white/45">
+              {[message.metadata.provider, message.metadata.model].filter(Boolean).map(String).join(" · ")}
             </span>
           </figcaption>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={message.metadata.image_data_url}
-            alt="Generated image"
-            loading="lazy"
-            decoding="async"
-            className="max-h-[70svh] w-full bg-surface-3 object-contain"
-          />
+          <button type="button" onClick={() => setImageExpanded(true)} aria-label="View generated image full screen" className="group relative block w-full cursor-zoom-in overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(36,62,110,.23),transparent_68%)] p-2 sm:p-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={message.metadata.image_data_url} alt="Generated image" loading="lazy" decoding="async" className="qv-image-reveal mx-auto max-h-[76svh] w-full rounded-lg object-contain transition-transform duration-500 group-hover:scale-[1.012]" />
+            <span className="absolute bottom-5 right-5 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/55 text-white/90 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Maximize2 size={16} aria-hidden="true" /></span>
+          </button>
+          {imageExpanded && typeof document !== "undefined" ? createPortal(
+            <div role="dialog" aria-modal="true" aria-label="Generated image preview" tabIndex={-1} className="fixed inset-0 z-[100] grid place-items-center bg-[#03050a]/95 p-3 backdrop-blur-md sm:p-8" onClick={() => setImageExpanded(false)} onKeyDown={(event) => { if (event.key === "Escape") setImageExpanded(false); }}>
+              <button type="button" onClick={() => setImageExpanded(false)} aria-label="Close full screen image" className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full border border-white/15 bg-white/10 text-white hover:bg-white/20"><X size={19} /></button>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={message.metadata.image_data_url} alt="Generated image, full screen" className="max-h-full max-w-full object-contain" onClick={(event) => event.stopPropagation()} />
+            </div>, document.body,
+          ) : null}
         </figure>
       ) : null}
 

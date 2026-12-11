@@ -3166,13 +3166,6 @@ export function ChatClient({
         conversation={conversationActions}
       />
 
-      <div className="flex justify-end border-b border-border px-3 py-1">
-        <button type="button" className="rounded-lg px-3 py-2 text-sm text-accent disabled:opacity-50"
-          disabled={busy || transcribing || recorder.state !== "idle"}
-          onClick={() => { stopSpeech(); stopGeneratedSpeech(); setSpeakingId(null); setLiveOpen(true); }}>
-          Live voice & video
-        </button>
-      </div>
       <LiveConversation open={liveOpen} onClose={() => setLiveOpen(false)} language={voiceLang} />
       {!isTemporary ? (
         <JarvisAssistantBar
@@ -3510,6 +3503,8 @@ export function ChatClient({
           busy={busy}
           onSend={() => void send()}
           onStop={stop}
+          onOpenLive={() => { stopSpeech(); stopGeneratedSpeech(); setSpeakingId(null); setLiveOpen(true); }}
+          liveDisabled={busy || transcribing || recorder.state !== "idle"}
           recorderState={recorder.state}
           recorderElapsedMs={recorder.elapsedMs}
           recorderHasWaveform={recorder.hasWaveform}

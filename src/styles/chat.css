@@ -390,3 +390,35 @@ html[data-keyboard="open"] .sheet {
 @container chat-stage (max-height: 240px) {
   .chat-welcome-cards { display: none; }
 }
+
+/* Image creation and preview: restrained cinematic motion, with a static
+   fallback for people who ask the OS to reduce animation. */
+.qv-image-stage {
+  background: radial-gradient(ellipse at 50% 45%, rgba(35, 93, 158, .16), transparent 45%), linear-gradient(145deg, #090e1b, #070910 65%, #0d1020);
+}
+.qv-image-stars {
+  opacity: .56;
+  background-image: radial-gradient(circle, rgba(174, 213, 255, .62) 1px, transparent 1.6px), radial-gradient(circle, rgba(119, 115, 255, .5) 1px, transparent 1.7px);
+  background-position: 0 0, 21px 33px;
+  background-size: 43px 43px, 67px 67px;
+  mask-image: radial-gradient(ellipse at center, #000 4%, transparent 78%);
+  animation: qv-image-drift 18s linear infinite;
+}
+.qv-image-orbit { width: min(64vw, 20rem); aspect-ratio: 1; border: 1px solid rgba(125, 180, 255, .09); border-radius: 50%; animation: qv-image-orbit 24s linear infinite; }
+.qv-image-orbit::before, .qv-image-orbit::after { position: absolute; inset: 12%; border: 1px solid rgba(125, 180, 255, .08); border-radius: 50%; content: ""; }
+.qv-image-orbit::after { inset: 25%; }
+.qv-image-orbit span { position: absolute; top: 12%; left: 50%; width: 5px; height: 5px; border-radius: 50%; background: #7dd3fc; box-shadow: 0 0 14px 3px rgba(56, 189, 248, .55); }
+.qv-image-orbit span:nth-child(2) { top: 72%; left: 8%; background: #a78bfa; box-shadow: 0 0 14px 3px rgba(167, 139, 250, .45); }
+.qv-image-orbit span:nth-child(3) { top: 82%; left: 76%; width: 3px; height: 3px; }
+.qv-image-core { animation: qv-image-breathe 3.4s ease-in-out infinite; }
+.qv-image-progress > span { display: block; width: 42%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #38bdf8, #818cf8); box-shadow: 0 0 14px rgba(56, 189, 248, .45); animation: qv-image-progress 2.2s ease-in-out infinite; }
+.qv-image-reveal { animation: qv-image-reveal 700ms cubic-bezier(.2,.75,.25,1) both; }
+@keyframes qv-image-drift { to { background-position: 43px 43px, -46px 100px; } }
+@keyframes qv-image-orbit { to { transform: rotate(360deg); } }
+@keyframes qv-image-breathe { 50% { transform: translateY(-4px) scale(1.035); box-shadow: 0 0 78px rgba(56,189,248,.2); } }
+@keyframes qv-image-progress { 0% { transform: translateX(-115%); } 65%, 100% { transform: translateX(255%); } }
+@keyframes qv-image-reveal { from { opacity: 0; filter: blur(12px); transform: scale(.985); } to { opacity: 1; filter: blur(0); transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .qv-image-stars, .qv-image-orbit, .qv-image-core, .qv-image-progress > span, .qv-image-reveal { animation: none; }
+  .qv-image-progress > span { width: 100%; opacity: .75; }
+}

@@ -91,7 +91,7 @@ export function ArtifactCard({
       : Boolean(onSave || (canOpen && onOpen));
 
   return (
-    <section className={cn(CARD, toneClasses(copy.tone))} aria-label={`${state.label} artifact`} aria-busy={busy}>
+    <section className={cn(CARD, toneClasses(copy.tone), isImage && busy && "qv-image-generating max-w-3xl border-white/10 bg-[#080b14]")} aria-label={`${state.label} artifact`} aria-busy={busy}>
       <header className="flex items-center gap-2 px-3 py-2">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-border bg-surface text-ink-2" aria-hidden="true">
           {busy ? <Loader2 size={14} className="animate-spin text-accent" /> : copy.tone === "success" ? <Check size={14} className="text-success" /> : isImage ? <ImageIcon size={14} /> : meta?.icon ?? <FileText size={14} />}
@@ -110,6 +110,22 @@ export function ArtifactCard({
           </button>
         ) : null}
       </header>
+
+      {isImage && busy ? (
+        <div className="qv-image-stage relative isolate grid min-h-64 place-items-center overflow-hidden border-t border-white/10 px-5 py-10 sm:min-h-[25rem]" role="status" aria-live="polite">
+          <div className="qv-image-stars absolute inset-0 -z-10" aria-hidden="true" />
+          <div className="qv-image-orbit absolute -z-10" aria-hidden="true"><span /><span /><span /></div>
+          <div className="flex max-w-sm flex-col items-center text-center">
+            <span className="qv-image-core mb-6 grid h-16 w-16 place-items-center rounded-[22px] border border-sky-300/20 bg-sky-400/[0.08] text-sky-200 shadow-[0_0_60px_rgba(56,189,248,.14)]" aria-hidden="true">
+              <ImageIcon size={27} strokeWidth={1.35} />
+            </span>
+            <p className="text-lg font-semibold tracking-tight text-white">Creating your image</p>
+            <p className="mt-2 text-sm leading-relaxed text-white/55">The visual is taking shape. This can take a little while.</p>
+            <div className="qv-image-progress mt-7 h-1 w-44 overflow-hidden rounded-full bg-white/10" aria-hidden="true"><span /></div>
+            <span className="sr-only">Image generation in progress</span>
+          </div>
+        </div>
+      ) : null}
 
       {state.status === "requested" && onGenerate ? (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border px-3 py-2">
