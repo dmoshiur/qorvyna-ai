@@ -46,10 +46,18 @@ function decodePayload(jwt: string): JwtPayload | null {
 
 /** 307 that keeps the visitor on the origin they requested. */
 function bounce(request: NextRequest, pathname: string, search?: Record<string, string>): NextResponse {
-  // internalLocation() collapses "//host/…" so the path part can never smuggle
-  // in another origin; new URL(path, request.nextUrl) then pins the redirect
-  // to the host/protocol the visitor is already on.
-  return NextResponse.redirect(new URL(internalLocation(pathname, search), request.nextUrl), 307);
+  // The local tunnel can reach this app with a loopback Host header even when
+  // the visitor used the public domain. Never leak localhost into public links.
+  const host = request.nextUrl.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  const loopback = host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".localhost");
+  let origin = request.nextUrl.origin;
+  if (loopback && process.env.NODE_ENV === "production") {
+    try {
+      const configured = new URL(process.env.NEXT_PUBLIC_APP_URL ?? "");
+      if ((configured.protocol === "https:" || configured.protocol === "http:") && !configured.username && !configured.password) origin = configured.origin;
+    } catch { /* Keep the request origin if no valid canonical URL is configured. */ }
+  }
+  return NextResponse.redirect(new URL(internalLocation(pathname, search), origin), 307);
 }
 
 export async function middleware(request: NextRequest) {
