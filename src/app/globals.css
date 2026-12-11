@@ -12,7 +12,10 @@
    · responsive behaviour lives with the component it belongs to
    ============================================================================= */
 
-@import "tailwindcss";
+/* Keep Tailwind's automatic content scan inside src/; per-user generated
+   projects under the repository root must not be traversed during builds. */
+@import "tailwindcss" source(none);
+@source "../";
 
 @import "../styles/tokens.css";
 @import "../styles/base.css";
