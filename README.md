@@ -13,6 +13,10 @@ QORVYNA is a technology platform built around one assistant, **QORVYNA AI**:
 - **Agents** — an Agent that plans, writes, validates, builds and publishes real
   projects, with a file workspace, live preview and review-before-push GitHub
   commits.
+- **AgentOps** — observe real agent executions, inspect OpenTelemetry traces,
+  govern risky tool actions, stop runaway loops, and compare evaluation and
+  workflow economics. The evidence, data flow, limits, and demo path for the
+  CloudCamp AgentOps project are in [`docs/AGENTOPS_SUBMISSION_GUIDE.md`](docs/AGENTOPS_SUBMISSION_GUIDE.md).
 - **IoT** — pairing and control of ESP32 boards and companion phone, watch and
   desktop apps.
 - **Automation** — scheduled tasks run by a separate worker.
@@ -47,6 +51,7 @@ never reach the browser or a prompt.
 | [docs/MULTI_MODEL.md](docs/MULTI_MODEL.md) | The model pool and how a request is split across models |
 | [.specify/memory/constitution.md](.specify/memory/constitution.md) | The project principles every feature plan is checked against |
 | [docs/specs/baseline/README.md](docs/specs/baseline/README.md) | As-built baseline specs: what exists, what is partial, what is planned |
+| [docs/AGENTOPS_SUBMISSION_GUIDE.md](docs/AGENTOPS_SUBMISSION_GUIDE.md) | AgentOps problem, architecture, data flow, current evidence, limits, and demo sequence |
 | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md), [API_DOCUMENTATION.md](API_DOCUMENTATION.md), [mobile/README.md](mobile/README.md) | Deploying, the HTTP API, the Android and Wear OS apps |
 
 ---
@@ -368,7 +373,7 @@ cleaned opportunistically. The recording cap is ten minutes / 24 MB; longer inpu
 must be split by the user (arbitrary byte slicing would corrupt compressed audio).
 Actual language accuracy and mobile device codec support require live-provider/device tests.
 
-`POST { action: "health", mode?: "agent" }` is unauthenticated and performs a real reachability check for the selected provider. `/api/health` reports general and coding AI separately.
+`POST { action: "health", mode?: "agent" }` is unauthenticated and performs a real reachability check for the selected provider. `/api/health` reports Chat, Code, and Agent health independently; Agent reports only the configured Arena main gateway and is `not-configured` when that route is absent.
 
 ### Identity and model transparency
 

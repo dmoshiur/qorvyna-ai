@@ -45,6 +45,7 @@ export async function GET(req: NextRequest) {
       ...(Number.isFinite(untilRaw) && untilRaw > 0 ? { until: untilRaw } : {}),
       limit,
     });
+    const storageHealth = engine.getStorageHealth();
 
     return NextResponse.json({
       executions,
@@ -53,6 +54,13 @@ export async function GET(req: NextRequest) {
       observabilityConfig: engine.getObservabilityConfig(),
       isAdmin: admin,
       scope: scopeAll ? "all" : "mine",
+      storageHealth,
+      integrations: {
+        n8nWebhookConfigured: Boolean(
+          process.env.N8N_AGENTOPS_WEBHOOK_URL?.trim() &&
+          (process.env.N8N_AGENTOPS_WEBHOOK_SECRET?.length ?? 0) >= 32,
+        ),
+      },
     });
   } catch (err) {
     return errorResponse(err);

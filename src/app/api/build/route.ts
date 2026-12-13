@@ -24,6 +24,8 @@ import { getDeploymentOverview } from "@/lib/server/deploy";
 import { detectBuildIntent } from "@/lib/ai/build-intent";
 import { requestsClarificationFirst, type PendingAgentTask } from "@/lib/ai/agent-execution";
 import { RpcError } from "@/lib/server/errors";
+import { hasPermission } from "@/lib/server/rpc";
+import { getSiteAvailability } from "@/lib/server/site-availability";
 import type { BuildActions } from "@/lib/deploy/stages";
 import { logGatewayFailure } from "@/lib/ai/provider-error";
 import { mutationCsrfResponse } from "@/lib/server/request-security";
@@ -151,6 +153,11 @@ export async function POST(req: NextRequest) {
     : null;
   const user = await getUser(req);
   if (!user) return json({ error: "UNAUTHENTICATED" }, 401);
+  const d = adminDb();
+  const availability = await getSiteAvailability(d);
+  if (!availability.enabled && !(await hasPermission(d, user.uid, "system.settings"))) {
+    return json({ error: "SITE_MAINTENANCE", detail: availability.message }, 503);
+  }
   if (typeof body.resume_run_id === "string" && body.resume_run_id.trim()) {
     return resumeResponse(req, user, body.resume_run_id.trim().slice(0, 64));
   }
@@ -173,7 +180,6 @@ export async function POST(req: NextRequest) {
     return json({ error: "NO_BUILD_REQUESTED", run: null }, 400);
   }
 
-  const d = adminDb();
   // The Agent always runs on the single QORVYNA model; any `model_id` in the
   // request body or a saved legacy preference is ignored.
   const runId = crypto.randomUUID().replace(/-/g, "").slice(0, 24);
@@ -311,6 +317,7 @@ export async function POST(req: NextRequest) {
           closed = true;
         }
       };
+      const heartbeat = setInterval(() => send({ type: "heartbeat" }), 15_000);
       send({ type: "accepted", run_id: runId, task_id: taskId, request_id: requestId, conversation_id: convId });
       try {
         const result = await runBuildPipeline({
@@ -358,6 +365,7 @@ export async function POST(req: NextRequest) {
         send({ type: "error", code, message });
         if (closed) send({ type: "done", run: closed, reply: "", project_id: closed.projectId, conversation_id: convId, deployment: null });
       } finally {
+        clearInterval(heartbeat);
         try {
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
@@ -365,6 +373,10 @@ export async function POST(req: NextRequest) {
           /* already closed */
         }
       }
+    },
+    cancel() {
+      // Closing the browser only detaches its event stream. The pipeline keeps
+      // running and persists its checkpoints and final result in Firestore.
     },
   });
 
@@ -414,6 +426,7 @@ async function resumeResponse(req: NextRequest, user: SessionUser, runId: string
         if (closed) return;
         try { controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`)); } catch { closed = true; }
       };
+      const heartbeat = setInterval(() => send({ type: "heartbeat" }), 15_000);
       send({ type: "accepted", run_id: runId, task_id: state.taskId, request_id: state.requestId, conversation_id: state.conversationId, resumed: true });
       try {
         const result = await run(prepared.input);
@@ -430,8 +443,13 @@ async function resumeResponse(req: NextRequest, user: SessionUser, runId: string
         send({ type: "error", code, message });
         if (closed) send({ type: "done", run: closed, reply: "", project_id: closed.projectId, conversation_id: state.conversationId, deployment: null });
       } finally {
+        clearInterval(heartbeat);
         try { controller.enqueue(encoder.encode("data: [DONE]\n\n")); controller.close(); } catch { /* already closed */ }
       }
+    },
+    cancel() {
+      // A resumed worker also outlives a closed page; it remains recoverable
+      // from the stored run and can be reopened from the conversation.
     },
   });
   return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive" } });

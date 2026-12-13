@@ -150,6 +150,40 @@ async function transcribeViaCloudflareWhisper(opts: {
   };
 }
 
+async function transcribeViaLocalWhisper(opts: {
+  baseUrl: string;
+  bytes: Buffer;
+  filename: string;
+  mimeType: string;
+  language?: string;
+  signal?: AbortSignal;
+}): Promise<Transcription> {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(opts.bytes)], { type: opts.mimeType }), opts.filename);
+  form.append("response_format", "json");
+  form.append("temperature", "0");
+  if (opts.language) form.append("language", opts.language);
+  const timeout = AbortSignal.timeout(110_000);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+  const response = await fetch(`${opts.baseUrl.replace(/\/+$/, "")}/inference`, {
+    method: "POST",
+    body: form,
+    signal,
+  });
+  if (!response.ok) throw new Error(`Local Whisper returned HTTP ${response.status}.`);
+  const result = await response.json() as { text?: string; language?: string; segments?: WhisperSegmentLike[] };
+  const transcript = typeof result.text === "string" ? result.text.trim() : "";
+  if (!transcript || isLikelyWhisperHallucination(transcript, result.segments)) {
+    throw new AIProviderError({ provider: "Local", model: "whisper.cpp-base-q5_1", type: "empty_response", detail: "No clear speech detected" });
+  }
+  return {
+    transcript,
+    model: "whisper.cpp-base-q5_1",
+    provider: "Local Whisper",
+    usage: { detected_language: normalizeDetectedLanguage(result.language) ?? (opts.language || null), local: true },
+  };
+}
+
 export async function POST(req: NextRequest) {
   const csrf = mutationCsrfResponse(req);
   if (csrf) return csrf;
@@ -159,10 +193,12 @@ export async function POST(req: NextRequest) {
   const groqKey = keyPresent(process.env.GROQ_API_KEY);
   const openaiKey = keyPresent(process.env.OPENAI_API_KEY);
   const cfCreds = cloudflareCredentials();
-  const hasProvider = Boolean(groqKey || openaiKey || cfCreds);
+  const localWhisperUrl = process.env.QORVYNA_LOCAL_WHISPER_URL?.trim() || "http://127.0.0.1:8081";
+  const hasProvider = Boolean(localWhisperUrl || groqKey || openaiKey || cfCreds);
   if (!hasProvider) return NextResponse.json({ error: "VOICE_TRANSCRIPTION_NOT_CONFIGURED" }, { status: 503 });
 
   const form = await req.formData().catch(() => null);
+  const localOnly = String(form?.get("local_only") ?? "") === "1";
   const languageHint = whisperLanguageHint(typeof form?.get("language") === "string" ? String(form.get("language")) : "");
   const wantsStorage = String(form?.get("store") ?? "1") !== "0";
   const storageReady = isCloudinaryConfigured();
@@ -230,8 +266,18 @@ export async function POST(req: NextRequest) {
   let usedModel = "whisper-large-v3-turbo";
 
   try {
-    const attempts: Array<{ model: string; run: () => Promise<Transcription> }> = [];
-    if (groqKey) {
+    const attempts: Array<{ model: string; run: () => Promise<Transcription> }> = [{
+      model: "whisper.cpp-base",
+      run: () => transcribeViaLocalWhisper({
+        baseUrl: localWhisperUrl,
+        bytes,
+        filename,
+        mimeType,
+        language: languageHint,
+        signal: req.signal,
+      }),
+    }];
+    if (!localOnly && groqKey) {
       const model = process.env.GROQ_AUDIO_MODEL?.trim() || "whisper-large-v3-turbo";
       attempts.push({
         model,
@@ -248,7 +294,7 @@ export async function POST(req: NextRequest) {
         }),
       });
     }
-    if (openaiKey) {
+    if (!localOnly && openaiKey) {
       const model = process.env.OPENAI_AUDIO_MODEL?.trim() || "whisper-1";
       attempts.push({
         model,
@@ -265,7 +311,7 @@ export async function POST(req: NextRequest) {
         }),
       });
     }
-    if (cfCreds) {
+    if (!localOnly && cfCreds) {
       const cfModel = process.env.CLOUDFLARE_AUDIO_MODEL?.trim() || "@cf/openai/whisper-large-v3-turbo";
       attempts.push({
         model: cfModel,
@@ -303,7 +349,7 @@ export async function POST(req: NextRequest) {
       } catch (error) {
         lastError = error;
         if (req.signal.aborted) throw error;
-        logProviderFailure(error);
+        logProviderFailure(error, undefined, "/api/voice/transcribe");
       }
     }
     if (!out) throw lastError ?? new Error("VOICE_TRANSCRIPTION_FAILED");
@@ -332,7 +378,7 @@ export async function POST(req: NextRequest) {
       requested_language: languageHint || "auto",
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    logProviderFailure(error);
+    logProviderFailure(error, undefined, "/api/voice/transcribe");
     if (audioRef) await audioRef.set({ transcription_status: "failed" }, { merge: true }).catch(() => {});
     await d.collection("ai_usage_logs").add({
       user_id: user.uid,

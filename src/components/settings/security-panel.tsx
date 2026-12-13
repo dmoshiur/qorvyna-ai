@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { multiFactor, updatePassword, reload, type MultiFactorUser, type TotpSecret } from "firebase/auth";
-import { TotpMultiFactorGenerator } from "firebase/auth";
+import { multiFactor, updatePassword, reload, type MultiFactorUser, type TotpSecret } from "@/lib/auth/supabase-client";
+import { TotpMultiFactorGenerator } from "@/lib/auth/supabase-client";
 import QRCode from "qrcode";
 import { fbAuth } from "@/lib/firebase/client";
 import { rpc } from "@/lib/client/api";

@@ -17,7 +17,7 @@ import { Readable } from "node:stream";
 import { v2 as cloudinary } from "cloudinary";
 import { env, isCloudinaryConfigured } from "@/lib/env";
 
-export const UPLOAD_FOLDERS = ["security-screenshots", "identity-documents", "avatars", "mirror-frames"] as const;
+export const UPLOAD_FOLDERS = ["security-screenshots", "identity-documents", "avatars", "mirror-frames", "chat-attachments"] as const;
 export type UploadFolder = (typeof UPLOAD_FOLDERS)[number];
 
 function sdk() {

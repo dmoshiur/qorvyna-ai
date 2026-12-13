@@ -10,13 +10,16 @@ import { cn } from "@/lib/utils";
 // performs live probes. Nothing here is simulated.
 type Health = {
   ok: boolean;
-  firebase: string;
+  database: string;
   webConfig?: string;
   cloudinary: string;
   ai: string;
   codingAi: string;
   codingProvider?: string;
   codingModel?: string;
+  agentAi?: string;
+  agentProvider?: string;
+  agentModel?: string;
   checkedAt: string;
 };
 
@@ -103,9 +106,10 @@ export function SystemStatusPill() {
   const rows = health
     ? [
         { name: "AI model (GPT OSS 120B)", value: health.ai },
-        { name: "Database", value: health.firebase },
+        { name: "Database", value: health.database },
         { name: "Web auth config", value: health.webConfig },
         { name: "Media storage", value: health.cloudinary },
+        { name: "Agent model", value: health.agentAi },
       ]
     : [];
 
@@ -172,7 +176,7 @@ export function SystemPulse({ metrics }: { metrics: { label: string; value: stri
   const { health, failed } = useHealth();
   const cells = [
     { label: "AI", value: failed ? "Unknown" : human(health?.ai), tone: failed ? "bad" : toneOf(health?.ai) },
-    { label: "Database", value: failed ? "Unknown" : human(health?.firebase), tone: failed ? "bad" : toneOf(health?.firebase) },
+    { label: "Database", value: failed ? "Unknown" : human(health?.database), tone: failed ? "bad" : toneOf(health?.database) },
     { label: "Media", value: failed ? "Unknown" : human(health?.cloudinary), tone: failed ? "bad" : toneOf(health?.cloudinary) },
   ] as { label: string; value: string; tone: Tone }[];
 

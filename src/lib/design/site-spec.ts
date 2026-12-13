@@ -1067,10 +1067,40 @@ export function designPlanPrompt(brief: string, baseline: SiteDesignSpec, existi
 
 function extractJsonObject(raw: string): unknown {
   const text = raw.replace(/```(?:json)?/gi, "").trim();
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try { return JSON.parse(text.slice(start, end + 1)); } catch { return null; }
+  // Models sometimes prepend a short sentence or append a note despite the
+  // JSON-only instruction. Find complete, balanced objects instead of
+  // slicing from the first `{` to the last `}` (which breaks on prose or
+  // multiple braces). Schema validation still happens after extraction.
+  for (let start = 0; start < text.length; start += 1) {
+    if (text[start] !== "{") continue;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let end = start; end < text.length; end += 1) {
+      const char = text[end];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') inString = true;
+      else if (char === "{") depth += 1;
+      else if (char === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            const parsed: unknown = JSON.parse(text.slice(start, end + 1));
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+          } catch {
+            // A later object may still be valid; continue scanning.
+          }
+          break;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 function googleFamily(name: string): string | null {

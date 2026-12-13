@@ -10,10 +10,12 @@ import { createFirestoreStub, type FirestoreStub } from "./helpers/firestore-stu
 
 let stub: FirestoreStub;
 let sessionUid: string | null = "user-A";
+const supabaseMemory = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>> }));
 
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   stub = createFirestoreStub();
+  supabaseMemory.rows.length = 0;
   sessionUid = "user-A";
   vi.stubEnv("PROVIDER_SECRET_KEY", "test-encryption-secret-key-0123456789abcdef");
 });
@@ -35,6 +37,41 @@ vi.mock("@/lib/firebase/admin", () => ({
 
 vi.mock("@/lib/firebase/session", () => ({
   getSessionUser: async () => (sessionUid ? { uid: sessionUid, email: `${sessionUid}@example.com` } : null),
+}));
+
+// The provider vault now persists through the private Supabase REST adapter.
+// Keep this integration test deterministic and never let it call a developer's
+// configured Supabase project.
+vi.mock("@/lib/server/supabase-private", () => ({
+  privateSupabaseConfigured: () => true,
+  privateSupabase: async <T>(path: string, init: RequestInit = {}) => {
+    const [resource, query = ""] = path.split("?");
+    if (resource !== "qorvyna_user_provider_vault") throw new Error(`Unexpected private table: ${resource}`);
+    const params = new URLSearchParams(query);
+    const matches = (row: Record<string, unknown>) => [...params.entries()].every(([key, value]) => {
+      if (key === "select" || key === "order") return true;
+      const [operator, raw] = value.split(".");
+      if (operator !== "eq") return true;
+      const expected = decodeURIComponent(raw ?? "");
+      const actual = row[key];
+      return String(actual) === expected || (expected === "true" && actual === true) || (expected === "false" && actual === false);
+    });
+    if (init.method === "POST") {
+      const rows = JSON.parse(String(init.body ?? "[]")) as Array<Record<string, unknown>>;
+      supabaseMemory.rows.push(...structuredClone(rows));
+      return undefined as T;
+    }
+    if (init.method === "PATCH") {
+      const patch = JSON.parse(String(init.body ?? "{}")) as Record<string, unknown>;
+      for (const row of supabaseMemory.rows.filter(matches)) Object.assign(row, patch);
+      return undefined as T;
+    }
+    if (init.method === "DELETE") {
+      supabaseMemory.rows = supabaseMemory.rows.filter((row) => !matches(row));
+      return undefined as T;
+    }
+    return supabaseMemory.rows.filter(matches).map((row) => structuredClone(row)) as T;
+  },
 }));
 
 const { addUserProvider, listUserProviders, getUserProvider, deleteUserProvider, customRouteTargets, listCustomModelStatus } =
@@ -90,8 +127,7 @@ describe("provider vault: strict per-user scoping", () => {
   it("encrypts the API key at rest (ciphertext differs from plaintext)", async () => {
     mockOkCompletion();
     await addUserProvider(stub as never, "user-A", { name: "A gateway", base_url: "https://a.example/v1", api_key: "sk-A-super-secret", models: [{ id: "a-model" }] });
-    const dump = stub.dump();
-    const providerDoc = Object.values(dump).find((doc) => (doc as { user_id?: string }).user_id === "user-A") as Record<string, unknown>;
+    const providerDoc = supabaseMemory.rows.find((doc) => (doc as { user_id?: string }).user_id === "user-A") as Record<string, unknown>;
     expect(providerDoc).toBeTruthy();
     expect(providerDoc.encrypted_key).toBeTypeOf("string");
     expect(providerDoc.encrypted_key).not.toBe("sk-A-super-secret");

@@ -11,6 +11,12 @@ export default defineConfig({
     // everything else runs in the fast node environment.
     include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
     environment: "node",
+    // jsdom defaults to an opaque `about:blank` origin, where Web Storage is
+    // unavailable. UI tests need a stable same-origin URL for localStorage.
+    environmentOptions: {
+      jsdom: { url: "http://localhost:3000/" },
+    },
+    setupFiles: ["./tests/setup.ts"],
   },
   resolve: {
     alias: {

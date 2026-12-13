@@ -9,6 +9,8 @@ import { PhoneUpdateBanner } from "@/components/phone-update-banner";
 import { ServerProblemScreen } from "@/components/server-problem";
 import { isConfigured } from "@/lib/env";
 import type { SidebarConversation } from "@/lib/chat-utils";
+import { getSiteAvailability } from "@/lib/server/site-availability";
+import { SitePausedScreen } from "@/components/site-paused-screen";
 
 // Everything under (app) renders per-request with the real session and the
 // real database — never prerendered, never static, never faked.
@@ -29,6 +31,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     }
     redirect("/login");
   }
+
+  const availability = await getSiteAvailability(db());
+  if (!availability.enabled) return <SitePausedScreen message={availability.message} />;
 
   // Never silently hide a profile/sidebar failure: log server-side and pass a
   // visible recoverable warning to the shell while keeping navigation usable.

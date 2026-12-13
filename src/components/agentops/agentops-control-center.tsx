@@ -60,6 +60,13 @@ type AggregatedMetrics = {
   providersUsed: string[];
 };
 
+type StorageHealth = {
+  backend: "firestore" | "memory" | "unknown";
+  persistence: "durable" | "volatile" | "degraded" | "unknown";
+  failedWrites?: number;
+  lastFailureAt?: number;
+};
+
 type LogItem = {
   timestamp: number;
   severity: "INFO" | "WARN" | "ERROR";
@@ -165,6 +172,8 @@ export function AgentOpsControlCenter() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
   const [metrics, setMetrics] = useState<AggregatedMetrics | null>(null);
+  const [storageHealth, setStorageHealth] = useState<StorageHealth | null>(null);
+  const [n8nWebhookConfigured, setN8nWebhookConfigured] = useState(false);
   const [circuitConfig, setCircuitConfig] = useState<CircuitBreakerConfig | null>(null);
   const [obsConfig, setObsConfig] = useState<ObservabilityConfig | null>(null);
 
@@ -207,15 +216,23 @@ export function AgentOpsControlCenter() {
     if (scope === "all") params.set("scope", "all");
     if (statusFilter) params.set("status", statusFilter);
     if (modeFilter) params.set("mode", modeFilter);
-    params.set("limit", "60");
+    params.set("limit", "30");
     const res = await fetch(`/api/agentops/executions?${params.toString()}`, { cache: "no-store" });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || err.error || "Failed to load AgentOps executions");
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.includes("application/json")) {
+      if (res.redirected || /\/login(?:\?|$)/.test(res.url)) {
+        throw new Error("Your session has expired. Sign in again to load AgentOps data.");
+      }
+      throw new Error(`AgentOps returned an unexpected response (HTTP ${res.status}). Please refresh and try again.`);
     }
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.message || data.error || `Failed to load AgentOps executions (HTTP ${res.status})`);
+    }
     setExecutions(data.executions ?? []);
     setMetrics(data.metrics ?? null);
+    setStorageHealth(data.storageHealth ?? null);
+    setN8nWebhookConfigured(Boolean(data.integrations?.n8nWebhookConfigured));
     setCircuitConfig((prev) => prev ?? data.circuitConfig ?? null);
     setObsConfig((prev) => prev ?? data.observabilityConfig ?? null);
     setIsAdmin(Boolean(data.isAdmin));
@@ -273,9 +290,10 @@ export function AgentOpsControlCenter() {
   useEffect(() => {
     if (!livePoll) return;
     const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       void loadList().catch(() => {});
       if (selectedId) void loadDetail(selectedId).catch(() => {});
-    }, 4000);
+    }, 30_000);
     return () => clearInterval(timer);
   }, [livePoll, loadList, loadDetail, selectedId]);
 
@@ -461,9 +479,10 @@ export function AgentOpsControlCenter() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || data.error || "Live evaluation failed");
+      const compared = Array.isArray(data.runs) ? data.runs : data.run ? [data.run] : [];
       setBanner({
         tone: "success",
-        text: `Evaluation run ${data.run.id} finished: ${data.run.summary.passed}/${data.run.summary.total} passed.`,
+        text: `Compared ${compared.length} model(s): ${compared.map((run: { model: string; summary: { passed: number; total: number } }) => `${run.model} ${run.summary.passed}/${run.summary.total}`).join(" · ")}.`,
       });
       await Promise.all([loadEvaluations(), loadList()]);
     } catch (err) {
@@ -529,7 +548,7 @@ export function AgentOpsControlCenter() {
             )}
           >
             <Activity size={14} />
-            {livePoll ? "Live polling (4s)" : "Polling paused"}
+            {livePoll ? "Live polling (30s)" : "Polling paused"}
           </button>
           <Button variant="secondary" onClick={() => void refreshAll()} disabled={busy}>
             <RefreshCw size={14} className={cn("mr-1.5", busy && "animate-spin")} />
@@ -543,6 +562,18 @@ export function AgentOpsControlCenter() {
           {banner.text}
         </Alert>
       ) : null}
+
+      {storageHealth?.persistence === "volatile" || storageHealth?.persistence === "degraded" ? (
+        <Alert tone="danger">
+          AgentOps persistence is {storageHealth.persistence} ({storageHealth.backend}).
+          {storageHealth.persistence === "volatile"
+            ? " Execution records exist only in this server process and may disappear on restart. Configure Firebase Admin for durable storage."
+            : ` Firestore has reported ${storageHealth.failedWrites ?? 0} failed write(s); check server logs and Firestore connectivity.`}
+        </Alert>
+      ) : null}
+      <p className="text-xs text-ink-3" role="status">
+        n8n AgentOps webhook: {n8nWebhookConfigured ? "configured" : "not configured"}
+      </p>
 
       {/* Real-time KPI summary strip — 2 columns even on mobile (P2-5) */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -1521,6 +1552,7 @@ export function AgentOpsControlCenter() {
 
             <Card className="space-y-3 !p-5">
               <h3 className="text-sm font-semibold text-ink">Run Evaluation & Outcome-Based ROI</h3>
+              <p className="mt-1 text-xs text-ink-3">Runs the same cases on up to 3 enabled models, sequentially. Provider usage and cost can increase with model count and dataset size (up to 20 cases per model).</p>
               <p className="text-xs text-ink-2">
                 ROI is computed <strong>only</strong> when you provide real measured baseline cost per task or outcome value per successful task. QORVYNA never invents ROI figures.
               </p>
@@ -1561,7 +1593,7 @@ export function AgentOpsControlCenter() {
                 </div>
                 <div className="flex flex-wrap gap-2 pt-1">
                   <Button disabled={busy || !selectedDatasetId} onClick={() => void runLiveEvaluation()}>
-                    <Play size={14} className="mr-1.5" /> Run Live Evaluation
+                    <Play size={14} className="mr-1.5" /> Compare up to 3 models
                   </Button>
                   {runs.length > 0 ? (
                     <>

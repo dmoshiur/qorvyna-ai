@@ -30,8 +30,41 @@ const COL_DATASETS = "agentops_datasets";
 const COL_RUNS = "agentops_runs";
 const COL_MEMORY = "agentops_memory";
 
+// AgentOps records contain optional span timestamps and metadata. Firestore's
+// Admin SDK rejects `undefined` anywhere in a document, so strip it without
+// changing Dates/Timestamps or other SDK value objects.
+function firestoreSafe(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(firestoreSafe).filter((item) => item !== undefined);
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, firestoreSafe(item)]));
+  }
+  return value;
+}
+
 export class FirestoreAgentOpsStorage implements AgentOpsStorage {
+  private failedWrites = 0;
+  private lastFailureAt?: number;
+  private lastWriteFailed = false;
+
   constructor(private db: Db = adminDb()) {}
+
+  getHealth() {
+    return {
+      backend: "firestore" as const,
+      persistence: this.lastWriteFailed ? "degraded" as const : "durable" as const,
+      failedWrites: this.failedWrites,
+      ...(this.lastFailureAt ? { lastFailureAt: this.lastFailureAt } : {}),
+    };
+  }
+
+  private noteWriteFailure(error: unknown): void {
+    this.failedWrites += 1;
+    this.lastFailureAt = Date.now();
+    this.lastWriteFailed = true;
+    console.warn("[QORVYNA AgentOps] Firestore write failed", error instanceof Error ? error.message.slice(0, 160) : "unknown error");
+  }
+
+  private noteWriteSuccess(): void { this.lastWriteFailed = false; }
 
   async recordEvent(_event: AgentOpsEvent): Promise<void> {
     // Folding happens in the engine; the persisted record is written via putExecution.
@@ -44,7 +77,7 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
         .collection(COL_EXEC)
         .doc(record.executionId)
         .set(
-          {
+          firestoreSafe({
             ...record,
             // keep arrays bounded in the doc
             steps: record.steps.slice(-200),
@@ -55,11 +88,12 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
             recoveries: record.recoveries.slice(-100),
             transitions: record.transitions.slice(-100),
             agents: record.agents.slice(-100),
-          },
+          }) as FirebaseFirestore.DocumentData,
           { merge: true },
         );
+      this.noteWriteSuccess();
     } catch (error) {
-      console.warn("[QORVYNA AgentOps] putExecution failed", error instanceof Error ? error.message : String(error));
+      this.noteWriteFailure(error);
     }
   }
 
@@ -75,14 +109,24 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
   async listExecutions(filter: ExecutionFilter = {}): Promise<ExecutionRecord[]> {
     try {
       let query: FirebaseFirestore.Query = this.db.collection(COL_EXEC);
+      const requestedLimit = filter.limit ?? 50;
+      const limit = Number.isFinite(requestedLimit)
+        ? Math.min(200, Math.max(1, Math.floor(requestedLimit)))
+        : 50;
+      // Read only the newest page. Fetching 500 documents on every dashboard
+      // poll exhausted the project's Firestore read quota. The userId +
+      // startedAt composite index is defined in firestore.indexes.json.
       if (filter.userId) query = query.where("userId", "==", filter.userId);
-      if (filter.conversationId) query = query.where("conversationId", "==", filter.conversationId);
-      if (filter.status) query = query.where("status", "==", filter.status);
-      if (filter.mode) query = query.where("mode", "==", filter.mode);
-      if (filter.since) query = query.where("startedAt", ">=", filter.since);
-      const limit = filter.limit ?? 50;
-      const snap = await query.orderBy("startedAt", "desc").limit(Math.max(1, limit)).get();
-      return snap.docs.map((d) => d.data() as ExecutionRecord);
+      else if (filter.conversationId) query = query.where("conversationId", "==", filter.conversationId);
+      const snap = await query.orderBy("startedAt", "desc").limit(limit).get();
+      return snap.docs.map((d) => d.data() as ExecutionRecord)
+        .filter((row) => (!filter.userId || row.userId === filter.userId)
+          && (!filter.conversationId || row.conversationId === filter.conversationId)
+          && (!filter.status || row.status === filter.status)
+          && (!filter.mode || row.mode === filter.mode)
+          && (filter.since == null || row.startedAt >= filter.since)
+          && (filter.until == null || row.startedAt <= filter.until))
+        .sort((a, b) => b.startedAt - a.startedAt);
     } catch (error) {
       console.warn("[QORVYNA AgentOps] listExecutions failed", error instanceof Error ? error.message : String(error));
       return [];
@@ -92,16 +136,18 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
   async deleteExecution(executionId: string): Promise<void> {
     try {
       await this.db.collection(COL_EXEC).doc(executionId).delete();
-    } catch {
-      /* best-effort */
+      this.noteWriteSuccess();
+    } catch (error) {
+      this.noteWriteFailure(error);
     }
   }
 
   async appendAudit(entry: AuditEntry): Promise<void> {
     try {
       await this.db.collection(COL_AUDIT).add(entry);
-    } catch {
-      /* best-effort */
+      this.noteWriteSuccess();
+    } catch (error) {
+      this.noteWriteFailure(error);
     }
   }
 
@@ -124,9 +170,10 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
       await this.db
         .collection(COL_SPANS)
         .doc(`${span.traceId}_${span.spanId}`)
-        .set(span, { merge: true });
-    } catch {
-      /* best-effort */
+        .set(firestoreSafe(span) as FirebaseFirestore.DocumentData, { merge: true });
+      this.noteWriteSuccess();
+    } catch (error) {
+      this.noteWriteFailure(error);
     }
   }
 
@@ -156,8 +203,9 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
   async putDataset(dataset: EvaluationDataset): Promise<void> {
     try {
       await this.db.collection(COL_DATASETS).doc(dataset.id).set(dataset, { merge: true });
-    } catch {
-      /* best-effort */
+      this.noteWriteSuccess();
+    } catch (error) {
+      this.noteWriteFailure(error);
     }
   }
 
@@ -182,8 +230,9 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
   async putRun(run: EvaluationRun): Promise<void> {
     try {
       await this.db.collection(COL_RUNS).doc(run.id).set(run, { merge: true });
-    } catch {
-      /* best-effort */
+      this.noteWriteSuccess();
+    } catch (error) {
+      this.noteWriteFailure(error);
     }
   }
 
@@ -228,16 +277,18 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
         .collection(COL_MEMORY)
         .doc(`${entry.executionId}__${entry.target}`)
         .set(entry, { merge: true });
-    } catch {
-      /* best-effort */
+      this.noteWriteSuccess();
+    } catch (error) {
+      this.noteWriteFailure(error);
     }
   }
 
   async deleteMemory(executionId: string, target: string): Promise<void> {
     try {
       await this.db.collection(COL_MEMORY).doc(`${executionId}__${target}`).delete();
-    } catch {
-      /* best-effort */
+      this.noteWriteSuccess();
+    } catch (error) {
+      this.noteWriteFailure(error);
     }
   }
 

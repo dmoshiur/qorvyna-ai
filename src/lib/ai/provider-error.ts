@@ -4,7 +4,7 @@
 // never sent to the browser and are sanitized before they reach logs.
 
 /** Hosts that can serve QORVYNA's language models (and the Whisper speech service). */
-export type AIProviderName = "Groq" | "OpenAI" | "Cloudflare" | "Google";
+export type AIProviderName = "Groq" | "OpenAI" | "Cloudflare" | "Google" | "Ollama" | "Local";
 
 export type AIProviderErrorType =
   | "authentication"
@@ -200,13 +200,13 @@ export function providerPublicCode(error: unknown): string {
   }
 }
 
-export function logProviderFailure(error: unknown, requestId?: string): void {
+export function logProviderFailure(error: unknown, requestId?: string, route = "/api/ai"): void {
   // Structured, greppable provider-failure record. Never contains request
   // contents or key material (detail is sanitized at construction time).
   const record = {
     event: "ai_provider_failure" as const,
     timestamp: new Date().toISOString(),
-    route: "/api/ai",
+    route,
     requestId: requestId ?? "none",
   };
   if (error instanceof AIProviderError) {

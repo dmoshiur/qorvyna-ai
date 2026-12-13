@@ -26,14 +26,27 @@ type Resources = {
 };
 
 export function LiveConversation({ open, onClose, language }: { open: boolean; onClose: () => void; language: string }) {
-  const [state, setState] = useState<"idle" | "connecting" | "listening" | "speaking">("idle");
+  const [state, setState] = useState<"idle" | "connecting" | "listening" | "speaking" | "local-recording" | "local-working" | "local-speaking">("idle");
   const [error, setError] = useState("");
   const [camera, setCamera] = useState(false);
+  const [geminiAvailable, setGeminiAvailable] = useState(false);
+  const [localVoiceAvailable, setLocalVoiceAvailable] = useState(true);
+  const [localModeStarted, setLocalModeStarted] = useState(false);
+  const [voiceIntroDone, setVoiceIntroDone] = useState(false);
+  const [selectedVoice, setSelectedVoice] = useState<"auto" | "bn" | "en">("auto");
   const [muted, setMuted] = useState(false);
   const [input, setInput] = useState("");
   const [output, setOutput] = useState("");
   const video = useRef<HTMLVideoElement>(null);
   const current = useRef<Resources | null>(null);
+  const localStream = useRef<MediaStream | null>(null);
+  const localRecorder = useRef<MediaRecorder | null>(null);
+  const localAudio = useRef<HTMLAudioElement | null>(null);
+  const vadContext = useRef<AudioContext | null>(null);
+  const vadTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const localCancelled = useRef(false);
+  const localController = useRef<AbortController | null>(null);
+  const localMessages = useRef<Array<{ role: "user" | "assistant"; content: string }>>([]);
 
   const clearPlayback = useCallback((run: Resources) => {
     for (const source of run.sources) {
@@ -46,6 +59,23 @@ export function LiveConversation({ open, onClose, language }: { open: boolean; o
   }, []);
 
   const stop = useCallback(() => {
+    setLocalModeStarted(false);
+    localCancelled.current = true;
+    localController.current?.abort(); localController.current = null;
+    localRecorder.current?.stop();
+    localRecorder.current = null;
+    if (vadTimer.current) clearInterval(vadTimer.current);
+    vadTimer.current = null;
+    void vadContext.current?.close().catch(() => {});
+    vadContext.current = null;
+    if (localAudio.current) {
+      localAudio.current.pause();
+      localAudio.current.src = "";
+      localAudio.current = null;
+    }
+    localStream.current?.getTracks().forEach((track) => track.stop());
+    localStream.current = null;
+    if (typeof window !== "undefined") window.speechSynthesis?.cancel();
     const run = current.current;
     current.current = null; // Invalidate every async continuation before cleanup.
     if (run) {
@@ -70,6 +100,20 @@ export function LiveConversation({ open, onClose, language }: { open: boolean; o
     if (!open) stop();
     return stop;
   }, [open, stop]);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch("/api/voice/status", { credentials: "same-origin", headers: await optionalAuthHeaders(), signal: controller.signal, cache: "no-store" });
+        if (!response.ok) return;
+        const status = await response.json() as { localVoiceAvailable?: boolean; geminiLiveAvailable?: boolean };
+        setLocalVoiceAvailable(status.localVoiceAvailable === true);
+        setGeminiAvailable(status.geminiLiveAvailable === true);
+      } catch { if (!controller.signal.aborted) { setLocalVoiceAvailable(false); setGeminiAvailable(false); } }
+    })();
+    return () => controller.abort();
+  }, [open]);
   useEffect(() => {
     const hidden = () => { if (document.hidden) stop(); };
     document.addEventListener("visibilitychange", hidden);
@@ -127,7 +171,7 @@ export function LiveConversation({ open, onClose, language }: { open: boolean; o
           };
           const at = Math.max(context.currentTime, run.nextAt);
           source.start(at); run.nextAt = at + buffer.duration;
-          setState("speaking");
+          setState("local-speaking");
         }
         if (content.turnComplete) { run.discardOutput = false; if (!run.sources.size) setState("listening"); }
       } catch { fail("Live audio playback failed. Ended the session safely; please retry."); }
@@ -199,18 +243,148 @@ export function LiveConversation({ open, onClose, language }: { open: boolean; o
     }
   }
 
-  return <Modal open={open} onClose={() => { stop(); onClose(); }} title="Live voice & video">
-    <div className="space-y-4">
-      <p className="text-sm text-ink-2">Talk naturally and get streamed voice replies. Optional camera shares one frame per second with Google Gemini. This separate session does not use your chat history or execute agent tools. This app does not save live media; Google's data policies apply.</p>
-      <p className="text-xs text-ink-3">Language: {language === "auto" ? "Follow your spoken language" : language}. Availability depends on the configured model. Use headphones to reduce echo. Sessions end after 10 minutes or when the tab is hidden.</p>
-      <label className="flex gap-2 text-sm"><input type="checkbox" checked={camera} disabled={state !== "idle"} onChange={(event) => setCamera(event.target.checked)} />Share camera when starting</label>
-      <video ref={video} autoPlay playsInline muted className={camera ? "max-h-64 w-full rounded-xl bg-black" : "hidden"} aria-label="Your camera preview" />
-      <p role="status" aria-live="polite" className="font-medium">{state === "speaking" ? "AI speaking" : state === "listening" ? muted ? "Microphone muted" : "Listening — speak now" : state === "connecting" ? "Connecting…" : "Ready — press Start to allow microphone access"}</p>
-      {error && <p role="alert" className="text-sm text-warning">{error}</p>}
-      {input && <p className="text-sm" dir="auto"><strong>You: </strong>{input}</p>}
-      {output && <p className="text-sm" dir="auto"><strong>QORVYNA: </strong>{output}</p>}
-      <div className="flex flex-wrap gap-2">
-        {state === "idle" ? <Button onClick={() => void start()}>Start Live</Button> : <>
+  async function startLocalVoice(continueConversation = false) {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("Local voice recording needs a current browser with microphone support over HTTPS."); return;
+    }
+    try {
+      setError("");
+      if (!continueConversation) {
+        setInput(""); setOutput(""); localCancelled.current = false; localMessages.current = []; localController.current = new AbortController();
+        // Load Gemma while the user is speaking. The warm-up sends no audio.
+        void optionalAuthHeaders().then((headers) => fetch("/api/voice/warm", {
+          method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", ...headers }, body: "{}",
+        })).catch(() => {});
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (!open || localCancelled.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      const recorder = new MediaRecorder(stream);
+      const chunks: BlobPart[] = [];
+      localStream.current = stream; localRecorder.current = recorder;
+      const audioContext = new AudioContext();
+      vadContext.current = audioContext;
+      await audioContext.resume();
+      const analyser = audioContext.createAnalyser(); analyser.fftSize = 1024;
+      audioContext.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      let heardSpeech = false; let lastSpeechAt = Date.now(); const recordingStartedAt = Date.now();
+      recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = () => { void (async () => {
+        if (vadTimer.current) clearInterval(vadTimer.current);
+        vadTimer.current = null;
+        void audioContext.close().catch(() => {});
+        if (vadContext.current === audioContext) vadContext.current = null;
+        stream.getTracks().forEach((track) => track.stop());
+        localStream.current = null; localRecorder.current = null;
+        if (localCancelled.current || !chunks.length) { setState("idle"); return; }
+        setState("local-working");
+        try {
+          const audioBlob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+          // Auto mode must leave Whisper's language hint empty. Passing the UI
+          // locale (often English) forces Bengali speech into English text.
+          const speechLanguage = selectedVoice === "auto" ? "" : selectedVoice === "bn" ? "bn-BD" : "en-US";
+          const form = new FormData(); form.append("audio", audioBlob, "local-voice.webm"); form.append("store", "0"); form.append("local_only", "1"); form.append("language", speechLanguage);
+          const signal = localController.current?.signal;
+          const transcribed = await fetch("/api/voice/transcribe", { method: "POST", credentials: "same-origin", headers: await optionalAuthHeaders(), body: form, signal });
+          if (localCancelled.current) return;
+          const transcript = await transcribed.json() as { transcript?: string; error?: string; detected_language?: string | null };
+          if (!transcribed.ok || !transcript.transcript) throw new Error(transcript.error || "Speech transcription failed.");
+          const transcriptText = transcript.transcript;
+          setInput(transcriptText);
+          const nextMessages = [...localMessages.current, { role: "user" as const, content: transcriptText }].slice(-10);
+          const detectedLanguage = transcript.detected_language === "bn" || /[\u0980-\u09FF]/u.test(transcriptText) ? "bn" : transcript.detected_language === "en" ? "en" : "";
+          const answered = await fetch("/api/voice/answer", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", ...(await optionalAuthHeaders()) }, body: JSON.stringify({ messages: nextMessages, detected_language: detectedLanguage }), signal });
+          if (localCancelled.current) return;
+          const answer = await answered.json() as { reply?: string; error?: string; language?: string };
+          const reply = answer.reply;
+          if (!answered.ok || !reply) throw new Error(answer.error || "Local voice reply failed.");
+          setOutput(reply);
+          localMessages.current = [...nextMessages, { role: "assistant" as const, content: reply }].slice(-10);
+          setState("local-speaking");
+          const speech = await fetch("/api/voice/speech", {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json", ...(await optionalAuthHeaders()) },
+            body: JSON.stringify({ text: reply, language: selectedVoice === "auto" ? answer.language || detectedLanguage || "auto" : speechLanguage }), signal,
+          });
+          if (!speech.ok) throw new Error("The local speech model is unavailable. Check that QORVYNA voice service is running.");
+          const audioUrl = URL.createObjectURL(await speech.blob());
+          const audio = new Audio(audioUrl); localAudio.current = audio;
+          try { await audio.play(); await new Promise<void>((resolve, reject) => { audio.onended = () => resolve(); audio.onerror = () => reject(new Error("Speech playback failed.")); }); }
+          finally { URL.revokeObjectURL(audioUrl); if (localAudio.current === audio) localAudio.current = null; }
+          if (!localCancelled.current && open) {
+            setState("listening");
+            void startLocalVoice(true);
+          } else setState("idle");
+        } catch (cause) {
+          setState("idle"); setError(cause instanceof Error ? cause.message : "Local voice could not complete.");
+        }
+      })(); };
+      recorder.start(250); setState("local-recording");
+      vadTimer.current = setInterval(() => {
+        if (recorder.state !== "recording") return;
+        analyser.getByteTimeDomainData(samples);
+        let energy = 0;
+        for (const sample of samples) { const value = (sample - 128) / 128; energy += value * value; }
+        const rms = Math.sqrt(energy / samples.length);
+        if (rms > 0.018) { heardSpeech = true; lastSpeechAt = Date.now(); }
+        const silenceAfterSpeech = heardSpeech && Date.now() - lastSpeechAt > 750;
+        const maxUtterance = Date.now() - recordingStartedAt > 25000;
+        if ((silenceAfterSpeech || maxUtterance) && heardSpeech) recorder.stop();
+      }, 120);
+    } catch (cause) {
+      setState("idle"); setError(cause instanceof Error && cause.name === "NotAllowedError" ? "Microphone permission was denied." : "Could not start local voice recording.");
+    }
+  }
+
+  const statusLabel = state === "speaking" || state === "local-speaking" ? "Speaking" : state === "listening" ? muted ? "Microphone muted" : "Listening" : state === "connecting" ? "Connecting" : state === "local-recording" ? "Listening — finish when you are ready" : state === "local-working" ? "Thinking" : "Ready when you are";
+  const orbActive = ["connecting", "listening", "speaking", "local-recording", "local-working", "local-speaking"].includes(state);
+
+  const modalTitle = localModeStarted ? "Voice conversation" : voiceIntroDone ? "Choose a voice" : "QORVYNA voice";
+  return <Modal open={open} onClose={() => { stop(); setVoiceIntroDone(false); onClose(); }} title={modalTitle} size="lg">
+    <div className="mx-auto flex min-h-[390px] max-w-lg flex-col items-center justify-center gap-5 text-center">
+      <div className={`voice-orb relative grid h-40 w-40 place-items-center ${orbActive ? "voice-orb-active" : ""} ${state === "local-working" || state === "connecting" ? "voice-orb-thinking" : ""}`} aria-label="QORVYNA voice orb">
+        <span className="voice-orb-ring absolute inset-2 rounded-full border border-blue-300/20" />
+        <span className="voice-orb-ring voice-orb-ring-delayed absolute inset-5 rounded-full border border-indigo-300/20" />
+        <span className="voice-orb-core h-24 w-24 rounded-full shadow-[0_0_65px_rgba(58,145,255,0.5)]" style={{ background: "radial-gradient(circle at 34% 27%, #e7fbff 0%, #8de2ff 16%, #338bff 42%, #4b61ed 68%, #6b45cf 100%)" }} />
+      </div>
+
+      {!localModeStarted ? !voiceIntroDone ? <>
+        <div><h3 className="text-xl font-semibold text-ink">Say hello to QORVYNA voice</h3><p className="mt-1 text-sm text-ink-3">A private voice assistant, powered by models on this PC</p></div>
+        <div className="w-full space-y-3 rounded-2xl border border-line bg-surface-2 p-4 text-left">
+          <div><p className="text-sm font-semibold text-ink">Speak one turn at a time</p><p className="text-xs text-ink-3">Record your message, send it, then hear QORVYNA's reply.</p></div>
+          <div><p className="text-sm font-semibold text-ink">Bengali and English</p><p className="text-xs text-ink-3">Choose a language or let the voice follow your speech.</p></div>
+          <div><p className="text-sm font-semibold text-ink">Your recording is not saved</p><p className="text-xs text-ink-3">Whisper, Gemma and Piper run on the QORVYNA server PC.</p></div>
+        </div>
+        {!localVoiceAvailable && <p role="alert" className="text-sm text-warning">The local voice model is offline. Restart QORVYNA voice service on this PC.</p>}
+        <Button disabled={!localVoiceAvailable} onClick={() => setVoiceIntroDone(true)}>Continue</Button>
+      </> : <>
+        <div><h3 className="text-xl font-semibold text-ink">Choose a voice</h3><p className="mt-1 text-sm text-ink-3">Local speech, generated on this PC</p></div>
+        <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="Choose spoken language">
+          {([
+            ["auto", "Adaptive", "বাংলা + English"],
+            ["bn", "বাংলা", "Bengali voice"],
+            ["en", "English", "English voice"],
+          ] as const).map(([value, title, description]) => <button key={value} type="button" aria-pressed={selectedVoice === value} onClick={() => setSelectedVoice(value)} className={`rounded-xl border px-3 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 ${selectedVoice === value ? "border-blue-400/70 bg-blue-500/10" : "border-line bg-surface-2 hover:border-blue-300/40"}`}>
+            <span className="block text-sm font-semibold text-ink">{title}</span><span className="mt-1 block text-xs text-ink-3">{description}</span>
+          </button>)}
+        </div>
+        <p className="text-xs text-ink-3">Whisper listens · Gemma replies · Piper speaks. Audio is processed locally and recordings are not saved.</p>
+        {!localVoiceAvailable && <p role="alert" className="text-sm text-warning">The local voice model is offline. Restart QORVYNA voice service on this PC.</p>}
+        {error && <p role="alert" className="text-sm text-warning">{error}</p>}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button disabled={!localVoiceAvailable} onClick={() => { setLocalModeStarted(true); void startLocalVoice(); }}>Start voice</Button>
+          <Button variant="ghost" onClick={() => setVoiceIntroDone(false)}>Back</Button>
+          {geminiAvailable && <Button variant="ghost" onClick={() => { setLocalModeStarted(true); void start(); }}>Gemini Live</Button>}
+        </div>
+      </> : <>
+        {geminiAvailable && <label className="flex gap-2 text-xs text-ink-3"><input type="checkbox" checked={camera} disabled={state !== "idle"} onChange={(event) => setCamera(event.target.checked)} />Share camera</label>}
+        <video ref={video} autoPlay playsInline muted className={camera ? "max-h-48 w-full rounded-xl bg-black" : "hidden"} aria-label="Your camera preview" />
+        <div><h3 className="text-lg font-semibold text-ink">{statusLabel}</h3><p role="status" aria-live="polite" className="mt-1 text-sm text-ink-3">{state === "local-working" ? "Preparing your reply" : state === "local-recording" ? "Speak naturally — QORVYNA sends after you pause" : output ? "QORVYNA voice" : "Your voice stays on this PC"}</p></div>
+        {input && <p className="max-h-20 w-full overflow-auto text-sm text-ink-2" dir="auto">{input}</p>}
+        {output && <p className="max-h-28 w-full overflow-auto rounded-xl border border-line bg-surface-2 px-4 py-3 text-sm text-ink" dir="auto">{output}</p>}
+        {error && <p role="alert" className="text-sm text-warning">{error}</p>}
+        <div className="flex flex-wrap justify-center gap-2">
+          {state === "idle" ? <><Button onClick={() => void startLocalVoice()}>Resume voice</Button><Button variant="ghost" onClick={() => { stop(); }}>End</Button></> : state === "local-recording" ? <Button variant="ghost" onClick={stop}>End conversation</Button> : state === "local-working" || state === "local-speaking" ? <Button variant="danger" onClick={stop}>Stop</Button> : <>
           <Button variant="danger" onClick={stop}>End session</Button>
           {state !== "connecting" && <>
             <Button variant="ghost" onClick={() => {
@@ -233,7 +407,8 @@ export function LiveConversation({ open, onClose, language }: { open: boolean; o
             }}>Stop camera</Button>}
           </>}
         </>}
-      </div>
+        </div>
+      </>}
     </div>
   </Modal>;
 }

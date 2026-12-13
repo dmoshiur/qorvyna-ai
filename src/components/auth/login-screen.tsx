@@ -6,6 +6,7 @@
 // secondary actions. One column at every width, so nothing reflows on phones.
 
 import { useEffect, useRef, useState } from "react";
+import { Github } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -14,9 +15,8 @@ import {
   reload,
   sendEmailVerification,
   type MultiFactorResolver,
-} from "firebase/auth";
-import { TotpMultiFactorGenerator } from "firebase/auth";
-import { Bot, ShieldCheck, Sparkles } from "lucide-react";
+} from "@/lib/auth/supabase-client";
+import { TotpMultiFactorGenerator } from "@/lib/auth/supabase-client";
 import { fbAuth, firebaseBrowserConfigured } from "@/lib/firebase/client";
 import { describeAuthError } from "@/lib/firebase/auth-errors";
 import { MAX_AGE, MIN_AGE, isValidEmail } from "@/lib/utils";
@@ -51,7 +51,7 @@ export function AuthUnavailable() {
       failure={{
         ...failureCopy("not-configured"),
         detail:
-          "QORVYNA is not connected to its backend services yet, so authentication is unavailable. The administrator must set the NEXT_PUBLIC_FIREBASE_* variables and redeploy.",
+          "QORVYNA is not connected to its backend services yet, so authentication is unavailable. The administrator must set the NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY variables and redeploy.",
       }}
     />
   );
@@ -60,34 +60,8 @@ export function AuthUnavailable() {
 export function LoginScreen() {
   return (
     <AuthShell>
-      <MarketingStrip />
       <LoginForm />
     </AuthShell>
-  );
-}
-
-/** A short product overview so first-touch visitors get a pitch before the
- * login card — feature tiles + a call-out (review P2-1). */
-function MarketingStrip() {
-  const tiles = [
-    { icon: Sparkles, title: "Multi-model AI", body: "Chat, study and research with automatic model routing." },
-    { icon: Bot, title: "Agents that build", body: "Plan, write, validate and deploy real projects." },
-    { icon: ShieldCheck, title: "Governed by design", body: "Tool approvals, audit trails and a live circuit breaker." },
-  ];
-  return (
-    <section aria-label="QORVYNA overview" className="mb-7 w-full max-w-3xl">
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        {tiles.map((tile) => (
-          <div key={tile.title} className="rounded-xl border border-border bg-surface-2 px-3.5 py-3">
-            <div className="flex items-center gap-2">
-              <tile.icon size={15} className="text-accent" strokeWidth={1.8} />
-              <span className="text-[13px] font-semibold text-ink">{tile.title}</span>
-            </div>
-            <p className="mt-1 text-[11.5px] leading-snug text-ink-2">{tile.body}</p>
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -128,46 +102,71 @@ export function Divider() {
 }
 
 /**
- * The single federated sign-in action: Google.
- *
- * Email + password stays the primary form above/below this button. Facebook
- * was removed from the product, so there is exactly one OAuth button — a
- * full-width secondary action rather than a half-empty two-column grid.
- * `busyProvider` keeps the button in its loading state while the popup is open
- * so a second click cannot raise `auth/cancelled-popup-request`.
+ * Federated sign-in options backed by the self-hosted Supabase Auth gateway.
  */
 export function OAuthButtons({
   onGoogle,
+  onGitHub,
   busyProvider = null,
   disabled = false,
   label = "Continue with Google",
 }: {
   onGoogle: () => void | Promise<void>;
+  onGitHub: () => void | Promise<void>;
   busyProvider?: OAuthProviderId | null;
   disabled?: boolean;
   label?: string;
 }) {
-  const [busy, setBusy] = useState(false);
-  async function run(fn: () => void | Promise<void>) {
-    setBusy(true);
+  const [busy, setBusy] = useState<OAuthProviderId | null>(null);
+  const [providers, setProviders] = useState<{ google: boolean; github: boolean }>({ google: false, github: false });
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/auth/providers", { cache: "no-store", credentials: "same-origin" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((value) => { if (active && value) setProviders({ google: value.google === true, github: value.github === true }); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+  async function run(provider: OAuthProviderId, fn: () => void | Promise<void>) {
+    setBusy(provider);
     try {
       await fn();
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
-  const active = busyProvider ?? (busy ? "google" : null);
-  const locked = disabled || busyProvider !== null || busy;
+  const active = busyProvider ?? busy;
+  const locked = disabled || busyProvider !== null || busy !== null;
   return (
-    <button
-      type="button"
-      disabled={locked}
-      onClick={() => { void run(onGoogle); }}
-      className="inline-flex min-h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-border-strong bg-surface px-3 text-[13px] font-medium text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-60"
-    >
-      {active === "google" ? <Spinner /> : <GoogleIcon />}
-      {active === "google" ? "Signing in with Google…" : label}
-    </button>
+    <>
+      {active ? (
+        <div className="oauth-redirect-overlay" role="status" aria-label="Redirecting to sign in provider">
+          <span className="oauth-redirect-orbit" aria-hidden="true"><span /></span>
+        </div>
+      ) : null}
+      <div className="space-y-2.5">
+        <button
+          type="button"
+          disabled={locked || !providers.google}
+          onClick={() => { void run("google", onGoogle); }}
+          className="inline-flex min-h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-border-strong bg-surface px-3 text-[13px] font-medium text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-60"
+        >
+          <GoogleIcon />
+          {label}
+        </button>
+        <button
+          type="button"
+          disabled={locked || !providers.github}
+          title={providers.github ? undefined : "GitHub sign-in is not enabled on the authentication server yet."}
+          onClick={() => { void run("github", onGitHub); }}
+          className="inline-flex min-h-10 w-full items-center justify-center gap-2.5 rounded-lg border border-border-strong bg-surface px-3 text-[13px] font-medium text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-60"
+        >
+          <Github aria-hidden="true" className="h-4 w-4" />
+          {providers.github ? "Continue with GitHub" : "GitHub sign-in setup required"}
+        </button>
+        {!providers.github ? <p className="text-center text-[11px] text-ink-3">GitHub OAuth is not enabled on the authentication server yet.</p> : null}
+      </div>
+    </>
   );
 }
 
@@ -225,7 +224,7 @@ export function LoginForm() {
     window.location.replace(destination);
   }, [decision, onboardingComplete, next, status, loopBlocked]);
 
-  async function finishSignIn(userOverride?: import("firebase/auth").User) {
+  async function finishSignIn(userOverride?: import("@/lib/auth/supabase-client").User) {
     const user = userOverride ?? fbAuth().currentUser;
     if (user) {
       await reload(user);
@@ -306,8 +305,8 @@ export function LoginForm() {
       ) {
         setError(
           code === "PROFILE_PROVISION_FAILED" || code === "PROFILE_LOAD_FAILED"
-            ? "Signed in with Firebase, but your profile could not be loaded. Tap Retry session."
-            : "Signed in with Firebase, but the server could not create your session. Check FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY on the host and retry.",
+            ? "Signed in with QORVYNA, but your profile could not be loaded. Tap Retry session."
+            : "Signed in with QORVYNA, but the server could not create your session. Check QORVYNA_SUPABASE_AUTH_URL / QORVYNA_SUPABASE_SERVICE_ROLE_KEY on the host and retry.",
         );
         setSessionRetry(true);
         setBusy(false);
@@ -374,10 +373,8 @@ export function LoginForm() {
       return;
     }
     if (result.status === "redirecting") {
-      // The app shell (Android WebView) is navigating to Google and back;
-      // Firebase consumes the redirect result on return and the normal
-      // lifecycle restores the session — keep the spinner up.
-      setNotice(result.message);
+      // Keep one quiet full-screen progress indicator visible until the OAuth
+      // provider navigation replaces this document.
       setStarting(provider);
       return;
     }
@@ -474,11 +471,8 @@ export function LoginForm() {
       </form>
 
       <Divider />
-      {starting ? (
-        <Alert tone="info">Completing sign-in with Google in the popup window…</Alert>
-      ) : null}
       {notice && !error ? <Alert tone="info">{notice}</Alert> : null}
-      <OAuthButtons onGoogle={() => oauth("google")} busyProvider={starting} disabled={busy} />
+      <OAuthButtons onGoogle={() => oauth("google")} onGitHub={() => oauth("github")} busyProvider={starting} disabled={busy} />
       <p className="mt-6 text-center text-[13px] text-ink-2">
         Don't have an account?{" "}
         <Link href="/register" className="font-medium text-ink transition-colors hover:text-accent">

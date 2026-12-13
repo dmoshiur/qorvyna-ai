@@ -54,11 +54,14 @@ export function shortUrl(url: string | null | undefined, limit = 52): string {
   return bare.length > limit ? `${bare.slice(0, limit - 1)}…` : bare;
 }
 
-/**
- * Resolve a stored URL against the current origin. QORVYNA keeps generated
- * addresses as `/s/<slug>` so they keep working on preview, Render and the
- * production apex without a rebuild — the browser fills in the real host.
- */
+/** Hide private workstation paths and loopback URLs from user-facing replies. */
+export function redactLocalRuntimeDetails(value: string): string {
+  return value
+    .replace(/\bhttps?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])(?::\d+)?(?:\/[^\s<>"'`\])}]*)?/gi, "private local preview")
+    .replace(/\b[A-Z]:\\[^\s<>"'`]+/gi, "private project folder");
+}
+
+/** Resolve public deployment links onto QORVYNA's canonical origin. */
 export function absoluteUrl(url: string | null | undefined, origin?: string): string {
   const value = String(url ?? "").trim();
   if (!value) return "";
@@ -67,11 +70,20 @@ export function absoluteUrl(url: string | null | undefined, origin?: string): st
       const parsed = new URL(value);
       const host = parsed.hostname.toLowerCase();
       const local = host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "0.0.0.0" || host === "::1" || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host.endsWith(".local");
-      if (local) return parsed.pathname.startsWith("/s/") ? parsed.pathname : "";
+      if (local) {
+        // The project preview runtime listens on its own random localhost
+        // port. Preserve that local-only address; rewrite legacy QORVYNA app
+        // links (port 3002 or /s/<slug>) to the public host.
+        if (parsed.port !== "3002" && !parsed.pathname.startsWith("/s/")) return value;
+        // Public project links must never inherit the server's internal/local
+        // address, even when copied from the PC that hosts QORVYNA.
+        const baseOrigin = origin !== undefined ? origin : "https://qorvyna.online";
+        return baseOrigin ? new URL(`${parsed.pathname}${parsed.search}${parsed.hash}`, baseOrigin).toString() : `${parsed.pathname}${parsed.search}${parsed.hash}`;
+      }
     } catch { return ""; }
     return value;
   }
-  const baseOrigin = origin !== undefined ? origin : typeof window === "undefined" ? "" : window.location.origin;
+  const baseOrigin = origin !== undefined ? origin : "https://qorvyna.online";
   if (!baseOrigin) return value;
   try {
     return new URL(value, baseOrigin).toString();
@@ -83,7 +95,7 @@ export function absoluteUrl(url: string | null | undefined, origin?: string): st
 export function isHttpUrl(value: string | null | undefined): boolean {
   if (!value) return false;
   try {
-    const parsed = new URL(value, "https://qorvyna.thamjj13.top");
+    const parsed = new URL(value, "https://qorvyna.online");
     return parsed.protocol === "http:" || parsed.protocol === "https:";
   } catch {
     return false;

@@ -12,6 +12,7 @@ import "server-only";
 import type { Db } from "@/lib/firebase/admin";
 import { GroqProvider, type AIProvider } from "@/lib/ai/groq";
 import { createOpenAICompatibleProvider } from "@/lib/ai/openai";
+import { OllamaProvider } from "@/lib/ai/ollama";
 import { createGeminiProvider } from "@/lib/ai/gemini";
 import { trustConfiguredTarget } from "@/lib/ai/trusted-targets";
 import { CloudflareProvider, cloudflareCredentials, cloudflareConfigured } from "@/lib/ai/cloudflare";
@@ -137,18 +138,37 @@ export function mainGatewayRoute(): AIRouteTarget | null {
 }
 
 /**
- * Every configured route, primary first. Empty when nothing is installed.
- * An admin-selected main gateway (Arena AI) leads; Cloudflare and then the
- * Groq / dedicated endpoint follow as automatic fallback.
+ * Routes used by the general service health check: hosted GPT OSS first,
+ * Cloudflare second, and local Ollama only as an explicit last-resort health
+ * signal. Agent-mode gateway selection is handled by the Agent model pool.
  */
+/** Local Ollama route, opt-in and restricted to loopback endpoints. */
+export function localOllamaRoute(): AIRouteTarget | null {
+  if (process.env.QORVYNA_LOCAL_OLLAMA_ENABLED !== "true") return null;
+  const baseUrl = process.env.QORVYNA_LOCAL_OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434";
+  const model = process.env.QORVYNA_LOCAL_OLLAMA_MODEL?.trim() || "qwen3:8b";
+  let hostname = "";
+  try { hostname = new URL(baseUrl).hostname.toLowerCase(); } catch { return null; }
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(hostname)) return null;
+  // Agent builds need enough prompt room for a real existing site plus the
+  // design/code instructions. Qwen 3 8B supports this window comfortably on
+  // the dedicated 32 GB workstation; keep an upper bound for safety.
+  const contextTokens = Math.max(2048, Math.min(20480, Number(process.env.QORVYNA_LOCAL_OLLAMA_NUM_CTX) || 4096));
+  return trustConfiguredTarget({ provider: "Ollama", providerId: "local-ollama", model, client: new OllamaProvider(baseUrl, model, { contextTokens }), tier: "high", contextTokens });
+}
+
 function configuredRoutes(): AIRouteTarget[] {
   const routes: AIRouteTarget[] = [];
   const push = (route: AIRouteTarget | null) => {
     if (route && !routes.some((existing) => existing.providerId === route.providerId && existing.model === route.model)) routes.push(route);
   };
-  push(mainGatewayRoute());
-  push(cloudflareRoute() ?? hostedRoute());
+  // Normal chat stays on the hosted GPT OSS route. Never let a configured
+  // workstation Ollama model silently replace it. Agent mode adds its main
+  // gateway (for example Arena) separately in models/pool.ts.
   push(hostedRoute());
+  push(cloudflareRoute());
+  // Opt-in and loopback-only; useful for local Agent fallback and diagnostics.
+  push(localOllamaRoute());
   return routes;
 }
 
@@ -208,6 +228,17 @@ export function qorvynaModelStatus(): QorvynaModelStatus {
       endpoint: "https://api.cloudflare.com/client/v4",
     };
   }
+  if (primary?.providerId === "local-ollama") {
+    return {
+      configured: true,
+      provider: "Ollama",
+      provider_id: "local-ollama",
+      model: primary.model,
+      label: primary.model,
+      credential: "none",
+      endpoint: process.env.QORVYNA_LOCAL_OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434",
+    };
+  }
   const route = primary;
   const dedicated = route?.providerId === "gpt-oss";
   return {
@@ -247,19 +278,19 @@ export function logAIConfiguration(): void {
 }
 
 /**
- * Executable routes, PRIMARY FIRST, then every other configured provider as
- * automatic fallback (Cloudflare → Groq/dedicated when both are installed).
- * The user's pool is resolved in models/pool.ts; these are the gateway
- * defaults for call sites that do not take a per-user pool.
+ * Executable normal-chat routes. Agent mode resolves its configured main
+ * gateway in models/pool.ts; the user's model preferences are resolved there.
  */
 export function createAIRoutes(_coding = false): AIRouteTarget[] {
-  void _coding;
+  if (_coding) {
+    const local = localOllamaRoute();
+    return local ? [local] : [];
+  }
   return configuredRoutes();
 }
 
 export function aiProviderConfigured(_coding = false): boolean {
-  void _coding;
-  return qorvynaModelRoute() !== null;
+  return createAIRoutes(_coding).length > 0;
 }
 
 /**
@@ -268,15 +299,16 @@ export function aiProviderConfigured(_coding = false): boolean {
  * same single route; the mode only changes instructions and tools.
  */
 export async function createAIRoutesFromDb(d?: Db | null, _coding = false): Promise<AIRouteTarget[]> {
-  void _coding;
+  if (_coding) return createAIRoutes(true);
   await ensureAccounts(d);
-  return createAIRoutes();
+  return createAIRoutes(false);
 }
 
-/** The Agent/build pipeline's route. Identical to Chat's. */
+/** Website-building Agent work is pinned to the configured Arena main gateway. */
 export async function resolveExecutionRoutes(d?: Db | null): Promise<{ routes: AIRouteTarget[] }> {
   await ensureAccounts(d);
-  return { routes: createAIRoutes() };
+  const arena = mainGatewayRoute();
+  return { routes: arena?.providerId === "arena" ? [arena] : [] };
 }
 
 /**

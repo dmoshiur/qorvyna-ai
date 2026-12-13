@@ -19,6 +19,7 @@ import { copyToClipboard } from "@/lib/deploy/format";
 import { closeOpenInline, parseBlocks, sameBlock, type Block, type ListItem, type TableAlign } from "@/lib/markdown/blocks";
 import { parseInline, type InlineNode } from "@/lib/markdown/inline";
 import { MathView } from "@/components/math";
+import { MermaidFlowchart } from "@/components/mermaid-flowchart";
 import { cn } from "@/lib/utils";
 
 export { closeOpenInline, parseBlocks };
@@ -176,7 +177,9 @@ const MarkdownBlock = memo(function MarkdownBlock({ block, live }: { block: Bloc
     case "table": return <Table rows={block.rows} align={block.align} />;
     // Only a fence the stream has not closed yet skips highlighting; every
     // completed code block is highlighted once and then never re-tokenised.
-    case "code": return <CodeBlock lang={block.lang} filename={block.filename} code={block.code} streaming={live && block.open === true} />;
+    case "code": return block.lang.toLowerCase() === "mermaid" && !block.open
+      ? <MermaidFlowchart source={block.code} />
+      : <CodeBlock lang={block.lang} filename={block.filename} code={block.code} streaming={live && block.open === true} />;
     default: return <p className="whitespace-pre-wrap"><Inline text={inline(block.text)} /></p>;
   }
 }, (prev, next) => prev.live === next.live && sameBlock(prev.block, next.block));

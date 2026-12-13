@@ -11,6 +11,10 @@ export const PUBLIC_PATHS = [
   "/native-app",
   "/login",
   "/register",
+  // Supabase returns OAuth users here with a short-lived PKCE code. The
+  // callback must stay public until the browser exchanges that code and mints
+  // the QORVYNA session cookie.
+  "/auth/callback",
   "/forgot-password",
   "/reset-password",
   "/verify",
@@ -29,6 +33,14 @@ export const PUBLIC_PATHS = [
   "/offline",
   "/api/health",
   "/api/ping",
+  // Session minting is the bridge between Firebase's client sign-in and our
+  // server session cookie. It authenticates the supplied Firebase ID token
+  // itself and enforces same-origin CSRF checks; middleware must not redirect
+  // this JSON request to the login page before the route can validate it.
+  "/api/auth/session",
+  // The recovery endpoint only clears invalid cookies and preserves valid
+  // sessions. It must stay reachable when middleware considers a cookie stale.
+  "/api/auth/clear-session",
   "/api/ai",
   "/s",
   // Firebase's auth helper. Public by design: it is the page Google sends the

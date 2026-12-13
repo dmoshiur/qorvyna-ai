@@ -1,12 +1,14 @@
-// Registry of image-generation providers. Image generation is a media service,
-// not a language model: prompts are still written/understood by GPT OSS 120B.
+// Image generation is a media service, not a language model: prompts are
+// written and understood by QORVYNA's active conversation model.
 
 import "server-only";
 import type { ImageProvider, ImageProviderId } from "@/lib/ai/image/provider";
 import { togetherImageProvider } from "@/lib/ai/image/together-provider";
+import { cloudflareImageProvider } from "@/lib/ai/image/cloudflare-provider";
 
 const PROVIDERS: Record<ImageProviderId, ImageProvider> = {
   together: togetherImageProvider,
+  cloudflare: cloudflareImageProvider,
 };
 
 export function getImageProvider(id: ImageProviderId): ImageProvider {

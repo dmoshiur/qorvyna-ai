@@ -24,7 +24,7 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
   });
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-1 flex-col">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-none flex-1 flex-col">
       {/* The title and the conversation's own actions live in the chat toolbar. */}
       <ChatClient
         initialMessages={data.messages as ChatMessage[]}

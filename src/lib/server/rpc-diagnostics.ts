@@ -208,7 +208,7 @@ export function classifyRpcException(err: unknown): ClassifiedRpcFailure {
 
   if (isNotConfiguredError(err)) {
     return {
-      code: "FIREBASE_NOT_CONFIGURED",
+      code: "SUPABASE_NOT_CONFIGURED",
       status: 503,
       upstreamCode,
       category: "config",

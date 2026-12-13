@@ -1,6 +1,6 @@
 /** Aggregates the bounded recent gateway log sample; no request content is used. */
 export type UsageRow = {
-  id: string; model: string; request_type: string; status: string;
+  id: string; user_id?: string; user_name?: string; user_email?: string; model: string; request_type: string; status: string;
   latency_ms: number; created_at: string;
   token_usage?: { promptTokens: number | null; completionTokens: number | null };
 };

@@ -21,7 +21,7 @@
 // =============================================================================
 
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { ArrowUp, Code2, FileCode2, FileText, Globe, Loader2, Mic, Paperclip, Plus, Square, Video, X } from "lucide-react";
+import { ArrowUp, Code2, FileCode2, FileText, Globe, Loader2, Mic, Music2, Paperclip, Plus, PlugZap, Square, Video, X } from "lucide-react";
 import { Popover, MenuItem } from "@/components/popover";
 import { VoiceRecordingPanel, VoiceTranscribing } from "@/components/voice-composer";
 import type { RecorderState } from "@/lib/client/use-voice-recorder";
@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 export type ComposerAttachment = { name: string; size: number; type?: string };
 
 export const ATTACHMENT_ACCEPT =
-  ".txt,.md,.mdx,.json,.jsonc,.js,.jsx,.mjs,.cjs,.ts,.tsx,.py,.html,.htm,.css,.scss,.sass,.less,.vue,.svelte,.sql,.graphql,.yaml,.yml,.toml,.xml,.env,.sh,.bash,.go,.rs,.java,.kt,.php,.rb,.swift,.dart,.c,.h,.cc,.cpp,.cs,.csv,.log,Dockerfile,Makefile,image/png,image/jpeg,image/webp";
+  ".txt,.md,.mdx,.json,.jsonc,.js,.jsx,.mjs,.cjs,.ts,.tsx,.py,.html,.htm,.css,.scss,.sass,.less,.vue,.svelte,.sql,.graphql,.yaml,.yml,.toml,.xml,.env,.sh,.bash,.go,.rs,.java,.kt,.php,.rb,.swift,.dart,.c,.h,.cc,.cpp,.cs,.csv,.log,Dockerfile,Makefile,image/png,image/jpeg,image/webp,audio/*,video/mp4,video/webm,video/quicktime,video/x-matroska";
 
 const ROUND = "grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors duration-150 disabled:cursor-not-allowed";
 
@@ -89,6 +89,11 @@ export function ChatComposer(props: {
   onToggleWebSearch: () => void;
   codeFocus: boolean;
   onToggleCodeFocus: () => void;
+  musicMode: boolean;
+  onToggleMusicMode: () => void;
+  mcpKnowledge: boolean;
+  onToggleMcpKnowledge: () => void;
+  onConnectApps: () => void;
 }) {
   const {
     value, onChange, placeholder, textareaRef, fileInputRef, attachments, image, busy, recorderState,
@@ -150,7 +155,7 @@ export function ChatComposer(props: {
       onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }}
       onDrop={onDrop}
       data-recording={recording ? "true" : undefined}
-      className={cn("composer-shell relative mx-auto w-full max-w-3xl", dragging && "!border-accent")}
+      className={cn("composer-shell relative mx-auto w-full max-w-[1600px]", dragging && "!border-accent")}
       aria-label="Message composer"
     >
       <input
@@ -191,13 +196,15 @@ export function ChatComposer(props: {
             <ul className="no-scrollbar flex gap-1.5 overflow-x-auto px-2.5 pt-2.5" aria-label="Attachments">
               {props.uploadingImage ? (
                 <li className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl border border-border bg-surface-2 px-3 text-xs text-ink-2">
-                  <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Uploading image…
+                  <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Uploading media…
                 </li>
               ) : null}
               {image ? (
                 <li className="inline-flex h-11 max-w-[15rem] shrink-0 items-center gap-2 rounded-xl border border-border bg-surface-2 py-1 pl-1 pr-1">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image.previewUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+                  {image.previewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={image.previewUrl} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+                  ) : <FileText size={16} className="mx-2 shrink-0 text-ink-2" aria-hidden="true" />}
                   <span className="min-w-0">
                     <span className="block truncate text-xs font-medium text-ink">{image.name}</span>
                     <span className="block text-[11px] text-ink-3">{formatSize(image.size)}</span>
@@ -222,7 +229,7 @@ export function ChatComposer(props: {
             </ul>
           ) : null}
 
-          {props.webSearch || props.codeFocus || props.voiceMode === "hands_free" ? (
+          {props.webSearch || props.codeFocus || props.musicMode || props.mcpKnowledge || props.voiceMode === "hands_free" ? (
             <div className="flex flex-wrap gap-1.5 px-3 pt-2">
               {props.voiceMode === "hands_free" && props.onExitHandsFree ? (
                 <button type="button" onClick={props.onExitHandsFree} aria-label="Turn off hands-free voice mode" className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-accent-soft pl-2.5 pr-1.5 text-[11.5px] font-medium text-accent">
@@ -237,6 +244,16 @@ export function ChatComposer(props: {
               {props.codeFocus ? (
                 <button type="button" onClick={props.onToggleCodeFocus} aria-label="Turn off code focus" className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-accent-soft pl-2.5 pr-1.5 text-[11.5px] font-medium text-accent">
                   <Code2 size={12} aria-hidden="true" /> Code focus <X size={12} aria-hidden="true" />
+                </button>
+              ) : null}
+              {props.musicMode ? (
+                <button type="button" onClick={props.onToggleMusicMode} aria-label="Turn off music creation" className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-accent-soft pl-2.5 pr-1.5 text-[11.5px] font-medium text-accent">
+                  <Music2 size={12} aria-hidden="true" /> Local music <X size={12} aria-hidden="true" />
+                </button>
+              ) : null}
+              {props.mcpKnowledge ? (
+                <button type="button" onClick={props.onToggleMcpKnowledge} aria-label="Turn off knowledge search" className="inline-flex min-h-7 items-center gap-1.5 rounded-full bg-accent-soft pl-2.5 pr-1.5 text-[11.5px] font-medium text-accent">
+                  <PlugZap size={12} aria-hidden="true" /> Knowledge <X size={12} aria-hidden="true" />
                 </button>
               ) : null}
             </div>
@@ -266,6 +283,15 @@ export function ChatComposer(props: {
                   </MenuItem>
                   <MenuItem icon={<Code2 size={15} />} checked={props.codeFocus} description="Answer with complete, runnable code" onClick={() => { props.onToggleCodeFocus(); close(); }}>
                     Code focus
+                  </MenuItem>
+                  <MenuItem icon={<Music2 size={15} />} checked={props.musicMode} description="Generate a song on this PC" onClick={() => { props.onToggleMusicMode(); close(); }}>
+                    Create music locally
+                  </MenuItem>
+                  <MenuItem icon={<PlugZap size={15} />} checked={props.mcpKnowledge} onClick={() => { props.onToggleMcpKnowledge(); close(); }}>
+                    Search knowledge
+                  </MenuItem>
+                  <MenuItem icon={<PlugZap size={15} />} onClick={() => { props.onConnectApps(); close(); }}>
+                    Apps
                   </MenuItem>
                 </>
               )}

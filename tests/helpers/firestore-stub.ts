@@ -58,6 +58,8 @@ export function createFirestoreStub() {
   function collection(name: string) {
     const whereClauses: { field: string; op: string; value: unknown }[] = [];
     let limitCount: number | null = null;
+    let orderField: string | null = null;
+    let orderDirection: "asc" | "desc" = "asc";
 
     const self = {
       // Like Firestore: `doc()` with no id allocates one.
@@ -77,6 +79,11 @@ export function createFirestoreStub() {
       },
       limit: (n: number) => {
         limitCount = n;
+        return self;
+      },
+      orderBy: (field: string, direction: "asc" | "desc" = "asc") => {
+        orderField = field;
+        orderDirection = direction;
         return self;
       },
       count: () => ({
@@ -120,6 +127,16 @@ export function createFirestoreStub() {
               default:
                 return false;
             }
+          });
+        }
+        if (orderField) {
+          docs.sort((a, b) => {
+            const av = a.data()[orderField!];
+            const bv = b.data()[orderField!];
+            const compared = typeof av === "number" && typeof bv === "number"
+              ? av - bv
+              : String(av ?? "").localeCompare(String(bv ?? ""));
+            return orderDirection === "desc" ? -compared : compared;
           });
         }
         if (limitCount !== null) docs = docs.slice(0, limitCount);

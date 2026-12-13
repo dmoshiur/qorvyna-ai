@@ -1,15 +1,13 @@
 // Centralised env access. Server-only secrets are never exposed to the client.
 import { PRODUCTION_ORIGIN } from "@/lib/seo";
-import { resolveFirebaseWebConfig } from "@/lib/firebase/web-config";
-// Real services only: there is intentionally no demo mode. If the Firebase
+// Real services only: there is intentionally no demo mode. If the Supabase
 // config is missing/invalid the app renders honest configuration errors
 // instead of pretending to work.
 //
-// Firebase split:
-//   NEXT_PUBLIC_FIREBASE_*  → client SDK config (public by design)
-//   FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY → server-side Admin SDK
-//     (service account)
-// Images live on Cloudinary (free tier) instead of Firebase Storage (paid):
+// Supabase split:
+//   NEXT_PUBLIC_SUPABASE_* → browser client config (public by design)
+//   QORVYNA_SUPABASE_SERVICE_ROLE_KEY → server-only operations
+// Images live on Cloudinary:
 //   CLOUDINARY_CLOUD_NAME / CLOUDINARY_API_KEY / CLOUDINARY_API_SECRET —
 //   uploads are server-signed and stored as private (authenticated) assets.
 
@@ -20,48 +18,13 @@ function clean(value: string): string {
   return value.trim().replace(/^["']|["']$/g, "");
 }
 
-// Browser Firebase config, resolved by the SAME module the client bundle uses
-// (src/lib/firebase/web-config.ts). Keeping one resolver means the server can
-// never disagree with the browser about the project id or the auth handler.
-const firebaseWeb = resolveFirebaseWebConfig({
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
-  appOrigin: process.env.NEXT_PUBLIC_APP_URL ?? PRODUCTION_ORIGIN,
-});
-
-// A usable Firebase web config needs a real API key and project id. Everything
-// else (authDomain, appId…) has sane derived defaults but these two do not.
-const configured = firebaseWeb.configured;
-
-// Operator-facing configuration warnings are logged once per process, never in
-// tests, and never contain credentials.
-if (process.env.NODE_ENV !== "test" && firebaseWeb.warnings.length) {
-  for (const warning of firebaseWeb.warnings) console.warn(`[QORVYNA] Firebase config: ${warning}`);
-}
-
-// Server-side Admin SDK needs a service account (or Google Application
-// Default Credentials, e.g. on Firebase App Hosting / Cloud Run / GCE).
-const serviceEmail = clean(process.env.FIREBASE_CLIENT_EMAIL ?? "");
-const serviceKeyRaw = clean(process.env.FIREBASE_PRIVATE_KEY ?? "");
-const hasServiceAccount = Boolean(serviceEmail) && !PLACEHOLDERS.some((p) => serviceEmail.includes(p)) && serviceKeyRaw.includes("PRIVATE KEY");
-const hasAdc = Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS) || process.env.FIREBASE_AUTH_EMULATOR_HOST != null;
-
-// Popup/redirect OAuth is served by Firebase's own auth handler. That handler
-// lives on the value of `authDomain`: either the project's Firebase-hosted
-// domain (*.firebaseapp.com / *.web.app), or — when a deployment deliberately
-// serves it itself — the site's own origin, reached through the /__/auth
-// reverse proxy in this repository. web-config.ts encodes that decision; it is
-// no longer a hardcoded rewrite, which used to silently ignore a configured
-// custom domain (and silently point the browser at the wrong origin).
+const configured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim());
 export const env = {
-  firebasePublic: firebaseWeb.config,
-  /** Why authDomain resolved the way it did (safe to log; no secrets). */
-  firebaseAuthDomainSource: firebaseWeb.authDomainSource,
-  firebaseAuthUsesSameOriginHandler: firebaseWeb.sameOriginAuthHandler,
-  firebaseConfigWarnings: firebaseWeb.warnings,
+  // Empty aliases retained for one migration cycle; Auth no longer reads or
+  // contacts Firebase, and runtime credentials live in the private Supabase
+  // settings below.
+  firebasePublic: { apiKey: "", authDomain: "", projectId: "", messagingSenderId: "", appId: "" },
+  serviceEmail: "",
   // Links / emails only. Middleware never redirects here — pointing this at an
   // unbound apex (e.g. https://thamjj13.top) must not bounce the custom domain.
   // NOTE: deploy.ts, sitemap.ts and robots.ts now use siteOrigin() from seo.ts
@@ -73,8 +36,6 @@ export const env = {
     get apiKey() { return clean(process.env.CLOUDINARY_API_KEY ?? ""); },
     get apiSecret() { return clean(process.env.CLOUDINARY_API_SECRET ?? ""); },
   },
-  serviceEmail,
-  serviceKeyRaw,
   groqApiKey: process.env.GROQ_API_KEY ?? "",
   togetherApiKey: process.env.TOGETHER_API_KEY ?? "",
   identityPepper: clean(process.env.IDENTITY_PEPPER ?? ""),
@@ -117,9 +78,9 @@ export function isConfigured(): boolean {
   return configured;
 }
 
-/** True when the server can reach Firebase with Admin privileges. */
+/** True when the server can reach self-hosted Supabase Auth and Postgres. */
 export function isServerConfigured(): boolean {
-  return isConfigured() && (hasServiceAccount || hasAdc);
+  return isConfigured() && Boolean(process.env.QORVYNA_SUPABASE_AUTH_URL?.trim() && process.env.QORVYNA_SUPABASE_REST_URL?.trim() && process.env.QORVYNA_SUPABASE_SERVICE_ROLE_KEY?.trim());
 }
 
 /** True when general chat has a real Groq key. */
@@ -173,20 +134,10 @@ export function isVercelConfigured(): boolean {
   return Boolean(v.token) && !PLACEHOLDERS.some((p) => v.token.includes(p));
 }
 
-export function serviceAccount(): { projectId: string; clientEmail: string; privateKey: string } | undefined {
-  if (!hasServiceAccount) return undefined;
-  return {
-    projectId: firebaseWeb.config.projectId,
-    clientEmail: serviceEmail,
-    // Vercel/Render-style escaped newlines → real newlines.
-    privateKey: serviceKeyRaw.replace(/\\n/g, "\n"),
-  };
-}
-
-// Log exactly once per process/bundle when Firebase credentials are missing,
+// Log exactly once per process/bundle when Supabase config is missing,
 // pointing operators at the fix. Uses a global flag because per-module state
 // is duplicated across Next.js bundles (middleware, server renderer, ...).
-const WARN_FLAG = "__matrixMissingFirebaseConfigWarned";
+const WARN_FLAG = "__qorvynaMissingSupabaseConfigWarned";
 
 export function logMissingFirebaseConfig(): void {
   if (configured) return;
@@ -194,10 +145,6 @@ export function logMissingFirebaseConfig(): void {
   if (g[WARN_FLAG]) return;
   g[WARN_FLAG] = true;
   console.error(
-    "[QORVYNA] NEXT_PUBLIC_FIREBASE_API_KEY / NEXT_PUBLIC_FIREBASE_PROJECT_ID are missing or invalid —\n" +
-      "[QORVYNA] the app cannot authenticate or load data. Add the Firebase web config\n" +
-      "[QORVYNA] (Firebase console → Project settings → Your apps) plus the Admin service\n" +
-      "[QORVYNA] account vars (FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY) to your host's\n" +
-      "[QORVYNA] environment settings and redeploy. See README.md → “Firebase setup”.",
+    "[QORVYNA] Supabase Auth/Postgres is not configured. Set the public URL and anon key plus the server service-role key.",
   );
 }

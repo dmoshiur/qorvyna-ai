@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { sendEmailVerification } from "firebase/auth";
+import { sendEmailVerification } from "@/lib/auth/supabase-client";
 import { fbAuth } from "@/lib/firebase/client";
 import { rpc, RpcCallError } from "@/lib/client/api";
 import { useHydrated } from "@/lib/client/use-hydrated";

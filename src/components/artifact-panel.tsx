@@ -100,7 +100,7 @@ export function ArtifactCard({
           <p className="truncate text-[12.5px] font-semibold text-ink">{copy.title}</p>
           {copy.detail || note || provider ? (
             <p className="truncate text-[11px] text-ink-3">
-              {isImage && busy ? "Preparing image… → Together AI" : copy.detail ?? note ?? provider ?? ""}
+              {isImage && busy ? `Generating image${provider ? ` with ${provider}` : ""}…` : copy.detail ?? note ?? provider ?? ""}
             </p>
           ) : null}
         </div>

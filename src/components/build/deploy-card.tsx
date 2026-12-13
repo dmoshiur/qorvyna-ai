@@ -18,7 +18,7 @@ import {
 import type { BuildRun } from "@/lib/deploy/stages";
 import { buildRunCopy, runLiveness, stageProgress } from "@/lib/deploy/stages";
 import type { ProjectDeploymentOverview } from "@/lib/deploy/provider";
-import { copyToClipboard, formatBytes, pluralize, shortUrl } from "@/lib/deploy/format";
+import { absoluteUrl, copyToClipboard, formatBytes, pluralize, shortUrl } from "@/lib/deploy/format";
 import { BuildChecks, ChangeSummary, DeploymentLogsDisclosure } from "@/components/build/build-progress";
 import { LocalDateTimeText, RelativeDeployTimeText } from "@/components/local-time";
 import { cn } from "@/lib/utils";
@@ -30,11 +30,12 @@ import { Spinner } from "@/components/ui";
 
 export function CopyLinkButton({ url, className, label = "Copy link" }: { url: string; className?: string; label?: string }) {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
+  const publicUrl = absoluteUrl(url);
   const copy = useCallback(async () => {
-    const ok = await copyToClipboard(url);
+    const ok = await copyToClipboard(publicUrl);
     setCopied(ok ? "copied" : "failed");
     setTimeout(() => setCopied("idle"), 2000);
-  }, [url]);
+  }, [publicUrl]);
   if (!url) return null;
   return (
     <button
@@ -54,9 +55,10 @@ export function CopyLinkButton({ url, className, label = "Copy link" }: { url: s
 
 export function OpenLiveSiteButton({ url, className, label = "Open live site" }: { url: string | null; className?: string; label?: string }) {
   if (!url) return null;
+  const publicUrl = absoluteUrl(url);
   return (
     <a
-      href={url}
+      href={publicUrl}
       target="_blank"
       rel="noreferrer noopener"
       className={cn(
@@ -106,7 +108,9 @@ export function DeploymentRow({
   const copy = buildRunCopy(run);
   const progress = stageProgress(run);
   const urls = overview?.urls?.filter((item) => item.status === "active") ?? [];
-  const liveUrl = copy.liveUrl ?? overview?.live_url ?? null;
+  const candidateLiveUrl = copy.liveUrl ?? overview?.live_url ?? null;
+  const storedLiveUrl = candidateLiveUrl && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(candidateLiveUrl) ? candidateLiveUrl : null;
+  const liveUrl = storedLiveUrl ? absoluteUrl(storedLiveUrl) : null;
   const failed = run.status === "failed";
   // A blocked run did not break: it reached something that has to change first.
   const title = blocked ? (copy.title === "Publishing failed" ? "Publishing blocked" : "Blocked") : copy.title;
@@ -128,7 +132,7 @@ export function DeploymentRow({
               : "Running";
 
   return (
-    <div className="mt-3 max-w-xl overflow-hidden rounded-xl border border-border bg-surface">
+    <div className="mt-3 w-full overflow-hidden rounded-xl border border-border bg-surface">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
         <span
           className={cn(
@@ -157,7 +161,7 @@ export function DeploymentRow({
             )}
           </p>
         </div>
-        {liveUrl ? <OpenLiveSiteButton url={liveUrl} /> : null}
+        {liveUrl ? <OpenLiveSiteButton url={liveUrl} label={/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(liveUrl) ? "Open local app" : "Open live site"} /> : null}
         {liveUrl ? <CopyLinkButton url={liveUrl} /> : null}
         {failed && onRetry ? (
           <button

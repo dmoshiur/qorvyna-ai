@@ -37,7 +37,8 @@ import {
   type Span,
   type TokenUsage,
 } from "./types";
-import { recordToSpans } from "./telemetry";
+import { exportOtlpTrace, recordToSpans } from "./telemetry";
+import { notifyN8nExecutionEnded } from "./n8n-webhook";
 
 export type { AgentOpsStorage, ExecutionFilter } from "./storage";
 export type { AgentOpsEvent, ExecutionRecord, Span } from "./types";
@@ -423,6 +424,14 @@ export class AgentOpsEngine {
   async handle(event: AgentOpsEvent): Promise<GuardDecision> {
     const decision = this.evaluate(event);
     await this.persist(event.executionId);
+    if (event.type === "execution.end" && (process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim() || process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim())) {
+      const record = this.cache.get(event.executionId);
+      if (record) await exportOtlpTrace(recordToSpans(record));
+    }
+    if (event.type === "execution.end") {
+      const record = this.cache.get(event.executionId);
+      if (record && process.env.N8N_AGENTOPS_WEBHOOK_URL?.trim()) await notifyN8nExecutionEnded(record);
+    }
     return decision;
   }
 
@@ -489,6 +498,10 @@ export class AgentOpsEngine {
   /** Access the underlying storage (for audit writes, etc.). */
   getStorage(): AgentOpsStorage {
     return this.storage;
+  }
+
+  getStorageHealth() {
+    return this.storage.getHealth?.() ?? { backend: "unknown" as const, persistence: "unknown" as const };
   }
 
   getObservabilityConfig(): ObservabilityConfig {

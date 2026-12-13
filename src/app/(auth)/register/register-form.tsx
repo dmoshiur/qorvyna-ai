@@ -9,7 +9,7 @@ import {
   createUserWithEmailAndPassword,
   updateProfile,
   sendEmailVerification,
-} from "firebase/auth";
+} from "@/lib/auth/supabase-client";
 import { fbAuth, firebaseBrowserConfigured } from "@/lib/firebase/client";
 import { describeAuthError } from "@/lib/firebase/auth-errors";
 import { mintSessionCookie } from "@/lib/client/api";
@@ -122,7 +122,7 @@ export function RegisterForm() {
       }
       if (code === "auth/email-already-in-use") return setError("An account with this email already exists. Try signing in.");
       if (code === "auth/weak-password") return setError("Password must be at least 8 characters.");
-      if (code === "auth/operation-not-allowed") return setError("Email sign-up is not enabled in Firebase yet (Authentication → Sign-in method).");
+      if (code === "auth/operation-not-allowed") return setError("Email sign-up is not enabled on the authentication server yet.");
       return setError(describeAuthError(err, "We couldn't create your account. Please try again."));
     }
   }
@@ -154,9 +154,7 @@ export function RegisterForm() {
       return;
     }
     if (result.status === "redirecting") {
-      // App-shell WebView: navigating to Google and back; the redirect result
-      // is consumed automatically on return by the registered resolver.
-      setNotice(result.message);
+      // Keep the single, text-free redirect overlay visible during navigation.
       setStarting(provider);
       return;
     }
@@ -229,11 +227,8 @@ export function RegisterForm() {
         <Button type="submit" className="w-full" disabled={busy}>{busy ? <Spinner /> : "Create account"}</Button>
       </form>
       <Divider />
-      {starting ? (
-        <Alert tone="info">Completing sign-in with Google in the popup window…</Alert>
-      ) : null}
       {notice && !error ? <Alert tone="info">{notice}</Alert> : null}
-      <OAuthButtons onGoogle={() => oauth("google")} busyProvider={starting} disabled={busy} />
+      <OAuthButtons onGoogle={() => oauth("google")} onGitHub={() => oauth("github")} busyProvider={starting} disabled={busy} />
       <AuthFooterLink href="/login">Already have an account? Sign in</AuthFooterLink>
     </div>
   );

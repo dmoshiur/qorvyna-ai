@@ -16,16 +16,19 @@ import { trustConfiguredTarget } from "@/lib/ai/trusted-targets";
 //   last_verified_at, last_error, created_at, updated_at
 // =============================================================================
 
-import { createHash, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
+import { createHash, randomBytes, createCipheriv, createDecipheriv, randomUUID } from "node:crypto";
 import type { Db } from "@/lib/firebase/admin";
-import { adminDb } from "@/lib/firebase/admin";
+import { privateSupabase } from "@/lib/server/supabase-private";
 import { RpcError } from "@/lib/server/errors";
 import { createOpenAICompatibleProvider } from "@/lib/ai/openai";
 import type { AIRouteTarget } from "@/lib/ai/config";
 import type { AIProviderName } from "@/lib/ai/provider-error";
 import type { ModelStatus } from "@/lib/ai/models/types";
 
-const COLLECTION = "user_providers";
+type ProviderRow = StoredUserProvider & { id: string };
+async function providerRows(query: string): Promise<ProviderRow[]> {
+  return privateSupabase<ProviderRow[]>(`qorvyna_user_provider_vault?${query}`);
+}
 
 // ---------------------------------------------------------------------------
 // Encryption (keys at rest, server-only)
@@ -34,7 +37,7 @@ function encryptionSecret(): string {
   return (
     process.env.PROVIDER_SECRET_KEY ||
     process.env.GITHUB_TOKEN_ENCRYPTION_KEY ||
-    process.env.FIREBASE_PRIVATE_KEY ||
+    process.env.QORVYNA_SUPABASE_SERVICE_ROLE_KEY ||
     ""
   ).trim();
 }
@@ -149,16 +152,17 @@ function toPublic(id: string, data: StoredUserProvider): PublicUserProvider {
 // CRUD — every reader/writer is strictly scoped by user_id (Issue 9)
 // ---------------------------------------------------------------------------
 export async function listUserProviders(d: Db, uid: string): Promise<PublicUserProvider[]> {
-  const snap = await d.collection(COLLECTION).where("user_id", "==", uid).get();
-  return snap.docs.map((doc) => toPublic(doc.id, doc.data() as StoredUserProvider)).sort((a, b) => a.name.localeCompare(b.name));
+  void d;
+  const rows = await providerRows(`select=*&user_id=eq.${encodeURIComponent(uid)}&order=created_at.asc`);
+  return rows.map(({ id, ...data }) => toPublic(id, data)).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function getUserProvider(d: Db, uid: string, id: string): Promise<StoredUserProvider | null> {
-  const ref = d.collection(COLLECTION).doc(id);
-  const snap = await ref.get();
-  if (!snap.exists) return null;
-  const data = snap.data() as StoredUserProvider;
-  return data.user_id === uid ? data : null;
+  void d;
+  const rows = await providerRows(`select=*&id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(uid)}&limit=1`);
+  if (!rows[0]) return null;
+  const { id: _id, ...data } = rows[0];
+  return data;
 }
 
 /** Returns the decrypted key only for the owning user. Throws if absent/mismatched. */
@@ -199,7 +203,7 @@ export async function addUserProvider(d: Db, uid: string, input: UserProviderInp
   if (models.length === 0) throw new RpcError("NO_MODELS", 400, "Add at least one model ID for this provider.");
   const probe = await testProviderConnection({ base_url: input.base_url, api_key: input.api_key, model_id: models[0].id });
   const now = new Date().toISOString();
-  const ref = d.collection(COLLECTION).doc();
+  const id = randomUUID();
   const stored: StoredUserProvider = {
     user_id: uid,
     name,
@@ -212,21 +216,26 @@ export async function addUserProvider(d: Db, uid: string, input: UserProviderInp
     created_at: now,
     updated_at: now,
   };
-  await ref.set(stored);
-  return toPublic(ref.id, stored);
+  void d;
+  await privateSupabase("qorvyna_user_provider_vault", {
+    method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([{ id, ...stored }]),
+  });
+  return toPublic(id, stored);
 }
 
 export async function deleteUserProvider(d: Db, uid: string, id: string): Promise<void> {
   const data = await getUserProvider(d, uid, id);
   if (!data) throw new RpcError("PROVIDER_NOT_FOUND", 404, "That provider does not exist.");
-  await d.collection(COLLECTION).doc(id).delete();
+  await privateSupabase(`qorvyna_user_provider_vault?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(uid)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
 }
 
 export async function setProviderEnabled(d: Db, uid: string, id: string, enabled: boolean): Promise<PublicUserProvider> {
   const data = await getUserProvider(d, uid, id);
   if (!data) throw new RpcError("PROVIDER_NOT_FOUND", 404, "That provider does not exist.");
   const now = new Date().toISOString();
-  await d.collection(COLLECTION).doc(id).set({ enabled, updated_at: now }, { merge: true });
+  await privateSupabase(`qorvyna_user_provider_vault?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(uid)}`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ enabled, updated_at: now }),
+  });
   return toPublic(id, { ...data, enabled, updated_at: now });
 }
 
@@ -236,10 +245,10 @@ export async function reverifyProvider(d: Db, uid: string, id: string): Promise<
   const key = decryptProviderKey(data.encrypted_key);
   const probe = await testProviderConnection({ base_url: data.base_url, api_key: key, model_id: data.models[0]?.id ?? "" });
   const now = new Date().toISOString();
-  await d.collection(COLLECTION).doc(id).set(
-    { last_verified_at: probe.ok ? now : data.last_verified_at, last_error: probe.ok ? null : `${probe.code}: ${probe.message}`, updated_at: now },
-    { merge: true },
-  );
+  await privateSupabase(`qorvyna_user_provider_vault?id=eq.${encodeURIComponent(id)}&user_id=eq.${encodeURIComponent(uid)}`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ last_verified_at: probe.ok ? now : data.last_verified_at, last_error: probe.ok ? null : `${probe.code}: ${probe.message}`, updated_at: now }),
+  });
   return toPublic(id, { ...data, last_verified_at: probe.ok ? now : data.last_verified_at, last_error: probe.ok ? null : `${probe.code}: ${probe.message}`, updated_at: now });
 }
 
@@ -248,10 +257,11 @@ export async function reverifyProvider(d: Db, uid: string, id: string): Promise<
 // custom providers so their traffic (their key, their quota) is tried first.
 // ---------------------------------------------------------------------------
 export async function customRouteTargets(d: Db, uid: string): Promise<AIRouteTarget[]> {
-  const providers = await d.collection(COLLECTION).where("user_id", "==", uid).where("enabled", "==", true).get();
+  void d;
+  const providers = await providerRows(`select=*&user_id=eq.${encodeURIComponent(uid)}&enabled=eq.true&order=created_at.asc`);
   const targets: AIRouteTarget[] = [];
-  for (const doc of providers.docs) {
-    const data = doc.data() as StoredUserProvider;
+  for (const doc of providers) {
+    const data = doc;
     let key: string;
     try {
       key = decryptProviderKey(data.encrypted_key);
@@ -276,10 +286,11 @@ export async function customRouteTargets(d: Db, uid: string): Promise<AIRouteTar
 // /models listing: surface the user's custom models with a "Custom" badge.
 // ---------------------------------------------------------------------------
 export async function listCustomModelStatus(d: Db, uid: string): Promise<ModelStatus[]> {
-  const providers = await d.collection(COLLECTION).where("user_id", "==", uid).get();
+  void d;
+  const providers = await providerRows(`select=*&user_id=eq.${encodeURIComponent(uid)}&order=created_at.asc`);
   const out: ModelStatus[] = [];
-  for (const doc of providers.docs) {
-    const data = doc.data() as StoredUserProvider;
+  for (const doc of providers) {
+    const data = doc;
     for (const model of data.models) {
       out.push({
         key: `custom:${doc.id}:${model.id}`,
@@ -313,5 +324,6 @@ export async function listCustomModelStatus(d: Db, uid: string): Promise<ModelSt
 
 /** Convenience for callers that do not hold a Db handle yet. */
 export async function listUserProvidersFor(uid: string): Promise<PublicUserProvider[]> {
-  return listUserProviders(adminDb(), uid);
+  const rows = await providerRows(`select=*&user_id=eq.${encodeURIComponent(uid)}&order=created_at.asc`);
+  return rows.map(({ id, ...data }) => toPublic(id, data)).sort((a, b) => a.name.localeCompare(b.name));
 }

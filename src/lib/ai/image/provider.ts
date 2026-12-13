@@ -7,7 +7,7 @@
 // the UI; the admin picks one from the registry.
 // =============================================================================
 
-export type ImageProviderId = "together";
+export type ImageProviderId = "together" | "cloudflare";
 
 export type ImageGenerateOptions = {
   width?: number;
@@ -17,7 +17,7 @@ export type ImageGenerateOptions = {
 
 export type ImageGenerateResult = {
   b64: string;
-  mime: "image/png";
+  mime: "image/png" | "image/jpeg";
   model: string;
   provider: ImageProviderId;
   latencyMs: number;
@@ -34,6 +34,7 @@ export type ImageProviderStatus = {
 export type ImageProviderCredentials = {
   apiKey: string;
   model: string;
+  accountId?: string;
 };
 
 export interface ImageProvider {
@@ -56,7 +57,7 @@ export interface ImageProvider {
 /** Errors carry a stable code — never a provider response body or a key. */
 export class ImageProviderError extends Error {
   constructor(
-    readonly code: "NOT_CONFIGURED" | "AUTH_FAILED" | "RATE_LIMITED" | "UNREACHABLE" | "EMPTY_RESULT" | "MALFORMED",
+    readonly code: "NOT_CONFIGURED" | "AUTH_FAILED" | "RATE_LIMITED" | "MODEL_INVALID" | "UNREACHABLE" | "EMPTY_RESULT" | "MALFORMED",
     readonly provider: ImageProviderId,
   ) {
     super(code);

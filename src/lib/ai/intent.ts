@@ -25,6 +25,7 @@ export type IntentId =
   | "CHAT"
   | "EXPORT"
   | "IMAGE_GENERATION"
+  | "MUSIC_GENERATION"
   | "AGENT_TASK"
   | "CODE"
   | "RESEARCH"
@@ -51,7 +52,7 @@ export type ArtifactType =
 export type ExportFormat = "pdf" | "docx" | "markdown" | "txt" | "json" | "csv" | "xlsx";
 
 /** Which gateway capability a request needs. */
-export type Capability = "chat" | "image" | "agent" | "orchestrate";
+export type Capability = "chat" | "image" | "music" | "agent" | "orchestrate";
 
 export type IntentResult = {
   /** Dominant task the user asked for. */
@@ -120,7 +121,7 @@ const SUPPRESS_EXPORT =
   /\b(?:don'?t|do not|dont|no|never|skip|without|avoid|stop)\s+(?:export|download|convert|save it|generate (?:a )?file)|\bno export\b|\bnot (?:as|in) (?:a )?(?:pdf|docx|csv|json|txt)\b/i;
 
 const IMAGE_NOUN =
-  /\b(?:image|images|picture|pictures|photo|photos|illustration|illustrations|artwork|logo|logos|poster|posters|banner|banners|icon|icons|thumbnail|wallpaper|avatar|portrait|sketch|graphic|graphics|infographic|ছবি|লোগো|পোস্টার)\b/i;
+  /\b(?:img|imgs|image|images|picture|pictures|photo|photos|illustration|illustrations|artwork|logo|logos|poster|posters|banner|banners|icon|icons|thumbnail|wallpaper|avatar|portrait|sketch|graphic|graphics|infographic|ছবি|লোগো|পোস্টার)\b/i;
 const IMAGE_VERB =
   /\b(?:generate|generating|create|creating|make|making|draw|drawing|design|designing|render|rendering|produce|imagine|paint|sketch)\b|\b(?:তৈরি|বানান|বানাও|আঁক)\b/i;
 
@@ -261,6 +262,8 @@ export type IntentContext = {
   mode?: ChatMode;
   /** True when the user pressed the Image capability in the composer. */
   imageCapability?: boolean;
+  /** True when the user enabled local music creation in the composer. */
+  musicCapability?: boolean;
   /** True when the user pressed the Code capability in the composer. */
   codeCapability?: boolean;
   /** True when Agent Mode is selected in the top bar. */
@@ -285,6 +288,9 @@ export function detectIntent(input: string, context: IntentContext = {}): Intent
 
   const wantsImage = context.imageCapability === true || mode === "image" || (!suppressExport && detectImageRequest(text));
   if (wantsImage) signals.push(context.imageCapability || mode === "image" ? "image capability active" : "image creation requested");
+
+  const wantsMusic = context.musicCapability === true || (!suppressExport && !isInformationQuestion(text) && detectMusicRequest(text));
+  if (wantsMusic) signals.push(context.musicCapability ? "music capability active" : "music creation requested");
 
   const wantsAgent =
     context.agentMode === true ||
@@ -320,6 +326,9 @@ export function detectIntent(input: string, context: IntentContext = {}): Intent
     artifact = "IMAGE";
     artifactRequested = true;
     provider = "together_ai";
+  } else if (wantsMusic) {
+    intent = "MUSIC_GENERATION";
+    artifactRequested = true;
   } else if (wantsAgent) {
     intent = mode === "orchestrator" ? "CHAT" : "AGENT_TASK";
     artifact = intent === "AGENT_TASK" ? "AGENT_TASK" : "NONE";
@@ -395,8 +404,15 @@ export function artifactToFormat(artifact: ArtifactType): ExportFormat | null {
 export function selectCapability(result: IntentResult, mode: ChatMode): Capability {
   if (mode === "orchestrator") return "orchestrate";
   if (result.intent === "IMAGE_GENERATION" || mode === "image") return "image";
+  if (result.intent === "MUSIC_GENERATION") return "music";
   if (mode === "agent") return "agent"; // execution requires explicit activation
   return "chat";
+}
+
+const MUSIC_REQUEST = /\b(?:generate|create|make|compose|produce)\b.{0,80}\b(?:song|music|soundtrack|instrumental|beat|melody)\b|\b(?:song|music|soundtrack|instrumental|beat|melody)\b.{0,80}\b(?:generate|create|make|compose|produce)\b|(?:গান|সংগীত).{0,36}(?:তৈরি|বানাও|বানিয়ে|সৃষ্টি)|(?:তৈরি|বানাও|বানিয়ে|সৃষ্টি).{0,36}(?:গান|সংগীত)/i;
+
+function detectMusicRequest(text: string): boolean {
+  return MUSIC_REQUEST.test(text);
 }
 
 /**

@@ -45,6 +45,12 @@ export type MessageMetadata = {
   sandbox_agent_command?: string;
   project_id?: string;
   image_data_url?: string;
+  /** Owner-checked locally generated music stored in THM Cloud. */
+  music_asset_id?: string;
+  music_mime_type?: string;
+  music_filename?: string;
+  /** Prompt used to make a generated image, for contextual follow-up edits. */
+  image_prompt?: string;
   /** Wall-clock time for the reply. Never rendered as "thinking". */
   duration_ms?: number;
   /** Intent that produced (or was produced for) this message. */

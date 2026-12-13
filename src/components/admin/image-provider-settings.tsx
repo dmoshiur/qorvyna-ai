@@ -32,6 +32,7 @@ const SAVE_ERRORS: Record<string, string> = {
   PERMISSION_DENIED: "Your role does not include the system.settings permission, which is required to manage AI providers.",
   IMAGE_PROVIDER_API_KEY_REQUIRED: "An API key is required the first time you configure this provider.",
   IMAGE_PROVIDER_MODEL_INVALID: "Choose a valid image model.",
+  IMAGE_PROVIDER_ACCOUNT_ID_INVALID: "Enter a valid 32-character Cloudflare account ID.",
   SECRET_STORAGE_UNAVAILABLE:
     "Secret storage is not available on this deployment. Set PROVIDER_SECRET_KEY (or GITHUB_TOKEN_ENCRYPTION_KEY) so the key can be encrypted at rest.",
 };
@@ -53,6 +54,9 @@ const PROVIDER_MODELS: Record<string, Array<{ id: string; label: string }>> = {
     { id: "black-forest-labs/FLUX.1.1-pro", label: "FLUX.1.1 pro" },
     { id: "stabilityai/stable-diffusion-xl-base-1.0", label: "Stable Diffusion XL 1.0" },
   ],
+  cloudflare: [
+    { id: "@cf/black-forest-labs/flux-1-schnell", label: "FLUX.1 schnell (Cloudflare Workers AI)" },
+  ],
 };
 
 export function ImageProviderSettings() {
@@ -62,6 +66,7 @@ export function ImageProviderSettings() {
   const [provider, setProvider] = useState("together");
   const [model, setModel] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [accountId, setAccountId] = useState("");
   const [replacingKey, setReplacingKey] = useState(false);
   const [enabled, setEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -96,7 +101,7 @@ export function ImageProviderSettings() {
     setMessage(null);
     setTest(null);
     try {
-      const value = await rpc<PublicConfig>("admin_image_provider_save", { provider, model, api_key: apiKey, enabled });
+      const value = await rpc<PublicConfig>("admin_image_provider_save", { provider, model, api_key: apiKey, account_id: accountId, enabled });
       setConfig(value);
       setApiKey("");
       setReplacingKey(false);
@@ -154,7 +159,8 @@ export function ImageProviderSettings() {
         <p className="eyebrow">AI providers</p>
         <h2 className="mt-1 text-lg font-semibold text-ink">Image generation</h2>
         <p className="mt-1 text-sm text-ink-2">
-          QORVYNA generates images with Together AI from the server. This is a media service; all language work is done by GPT OSS 120B. The API key is encrypted at rest and is
+          QORVYNA generates images with Cloudflare Workers AI or Together AI from the server. The credentials stay server-side; an existing Cloudflare account can use Workers AI's daily free allowance.
+          Admin-saved keys are encrypted at rest and are
           never sent to the browser.
         </p>
       </div>
@@ -167,10 +173,13 @@ export function ImageProviderSettings() {
             onChange={(e) => {
               const next = e.target.value;
               setProvider(next);
+              setApiKey("");
+              setAccountId("");
               const nextModels = PROVIDER_MODELS[next] ?? [];
               if (nextModels[0]) setModel(nextModels[0].id);
             }}
           >
+            <option value="cloudflare">Cloudflare Workers AI</option>
             <option value="together">Together AI</option>
           </Select>
         </Field>
@@ -185,8 +194,12 @@ export function ImageProviderSettings() {
         </Field>
       </div>
 
+      {provider === "cloudflare" ? <Field label="Cloudflare account ID" htmlFor="image-account-id" hint="32-character account ID. Leave blank when CLOUDFLARE_ACCOUNT_ID is set on the server.">
+        <Input id="image-account-id" autoComplete="off" spellCheck={false} value={accountId} onChange={(e) => setAccountId(e.target.value.trim())} placeholder="Use server environment if configured" />
+      </Field> : null}
+
       {/* --- API key --------------------------------------------------------- */}
-      {config?.api_key_set && !replacingKey ? (
+      {config?.provider === provider && config.api_key_set && !replacingKey ? (
         <div className="panel flex flex-wrap items-center justify-between gap-3 p-3">
           <div className="min-w-0">
             <p className="text-[13px] font-medium text-ink">API key</p>
@@ -208,9 +221,9 @@ export function ImageProviderSettings() {
         </div>
       ) : (
         <Field
-          label="API key"
+          label={provider === "cloudflare" ? "Cloudflare API token" : "API key"}
           htmlFor="image-api-key"
-          hint="Stored encrypted on the server. It is never shown again after saving."
+          hint="Stored encrypted on the server. Leave blank to use the matching server environment variables."
         >
           <Input
             id="image-api-key"
@@ -219,7 +232,7 @@ export function ImageProviderSettings() {
             spellCheck={false}
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
-            placeholder="Paste the provider API key"
+            placeholder={provider === "cloudflare" ? "Paste a Workers AI API token (or use the server environment)" : "Paste the provider API key"}
           />
         </Field>
       )}

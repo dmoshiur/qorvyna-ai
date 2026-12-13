@@ -94,6 +94,15 @@ describe("website design specification", () => {
     expect(garbage.applied).toEqual([]);
   });
 
+  it("extracts schema-valid design JSON when a model adds prose or code fences", () => {
+    const base = createDesignSpec("Build a restaurant website", { seed: "json-output" });
+    const output = 'Here is the design. ```json\n{"direction":{"name":"Warm editorial","summary":"A confident restaurant identity"},"layout":{"hero":"Large {editorial} headline"}}\n``` Done.';
+    const merged = mergeModelDesignSpec(base, output, "Build a restaurant website");
+    expect(merged.spec.direction.name).toBe("Warm editorial");
+    expect(merged.spec.layout.hero).toBe("Large {editorial} headline");
+    expect(merged.applied).toContain("layout");
+  });
+
   it("gives the model concrete Tailwind tokens", () => {
     const spec = createDesignSpec(briefs[1], { seed: "tw" });
     const snippet = tailwindConfigSnippet(spec);

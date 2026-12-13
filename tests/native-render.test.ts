@@ -31,9 +31,10 @@ describe("native shell renders the website's components", () => {
     expect(html).not.toMatch(/w-\[(9|1[0-9])00px\]/);
   });
 
-  it("renders the Google button as the only federated option", () => {
-    const html = renderToStaticMarkup(createElement(OAuthButtons, { onGoogle: () => {} }));
+  it("renders Google and GitHub as federated options", () => {
+    const html = renderToStaticMarkup(createElement(OAuthButtons, { onGoogle: () => {}, onGitHub: () => {} }));
     expect(html).toContain("Continue with Google");
+    expect(html).toContain("GitHub sign-in setup required");
     expect(html).not.toMatch(/facebook/i);
   });
 

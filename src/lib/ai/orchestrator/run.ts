@@ -69,6 +69,9 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve) 
 export function contextBudget(target: AIRouteTarget, maxTokens: number): number {
   const spec = modelById(target.model);
   const window = target.contextTokens ?? spec?.contextTokens ?? 8_192;
+  // Local Ollama has no provider TPM quota. Bound requests by its configured
+  // context window instead of the conservative cloud-model TPM scheduler.
+  if (target.providerId === "local-ollama") return Math.max(600, Math.min(window - maxTokens - 512, 6_000));
   // Leave room for the reply, and never spend more than half a minute's TPM
   // budget on one request so parallel work can still be scheduled.
   return Math.max(600, Math.min(window - maxTokens - 512, Math.floor((spec?.tpm ?? 6_000) * 0.5) - maxTokens, 6_000));
@@ -134,8 +137,11 @@ export async function completeWithFallback(
     const label = modelLabel(target.model);
     const request = build(target);
     const estimate = estimateMessages(request.messages) + Math.min(request.maxTokens ?? 1024, 4_096);
-    let reservation = reserveTokens(keyOf(target), estimate);
-    if (!reservation.ok && reservation.reason === "budget" && reservation.waitMs <= (opts.maxWaitMs ?? 2_000)) {
+    const localRoute = target.providerId === "local-ollama";
+    let reservation = localRoute
+      ? { ok: true as const, release: (_actualTokens?: number) => undefined }
+      : reserveTokens(keyOf(target), estimate);
+    if (!localRoute && !reservation.ok && reservation.reason === "budget" && reservation.waitMs <= (opts.maxWaitMs ?? 2_000)) {
       await sleep(reservation.waitMs, opts.signal);
       reservation = reserveTokens(keyOf(target), estimate);
     }
@@ -162,7 +168,7 @@ export async function completeWithFallback(
         if (opts.signal?.aborted) throw error;
         if (error instanceof AIProviderError && error.type === "rate_limit") coolDown(keyOf(target), error.retryAt ? Math.max(1_000, error.retryAt - Date.now()) : 30_000);
         const retryable = isTransientProviderError(error);
-        note({ model: target.model, label, outcome: "failed", detail: error instanceof AIProviderError ? error.type : error instanceof Error ? error.message.slice(0, 120) : "unknown error" });
+        note({ model: target.model, label, outcome: "failed", detail: error instanceof AIProviderError ? `${error.type}: ${error.detail}`.slice(0, 180) : error instanceof Error ? error.message.slice(0, 180) : "unknown error" });
         // Retry a transient error on the same model with exponential backoff.
         // A non-transient error (auth/invalid) stops immediately so it is
         // reported without wasting the backoff budget.
@@ -191,7 +197,7 @@ export async function completeWithFallback(
     } catch (error) {
       if (opts.signal?.aborted) throw error;
       if (error instanceof AIProviderError && error.type === "rate_limit") coolDown(keyOf(target), error.retryAt ? Math.max(1_000, error.retryAt - Date.now()) : 30_000);
-      note({ model: target.model, label, outcome: "failed", detail: error instanceof AIProviderError ? error.type : error instanceof Error ? error.message.slice(0, 120) : "unknown error" });
+      note({ model: target.model, label, outcome: "failed", detail: error instanceof AIProviderError ? `${error.type}: ${error.detail}`.slice(0, 180) : error instanceof Error ? error.message.slice(0, 180) : "unknown error" });
     }
   }
   return { completed: null, attempts };

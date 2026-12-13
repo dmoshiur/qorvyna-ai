@@ -3,6 +3,7 @@ import { adminDb, nowTs } from "@/lib/firebase/admin";
 import { getSessionUser } from "@/lib/firebase/session";
 import { AIProviderError, logProviderFailure, providerErrorFromResponse, providerPublicCode } from "@/lib/ai/provider-error";
 import { mutationCsrfResponse } from "@/lib/server/request-security";
+import { speechTextFromMarkdown } from "@/lib/chat-speech";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,21 +30,43 @@ export async function POST(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
 
-  // Text-to-speech is a speech service, not a language model. The only
-  // server voice is an OpenAI-compatible speech endpoint; without it the
-  // browser's built-in speech synthesis is used by the client.
+  const body = await req.json().catch(() => ({})) as { text?: unknown; language?: unknown };
+  const text = typeof body.text === "string" ? speechTextFromMarkdown(body.text) : "";
+  const language = typeof body.language === "string" ? body.language.slice(0, 12) : "auto";
+  if (!text) return NextResponse.json({ error: "TEXT_REQUIRED" }, { status: 400 });
+  if (text.length > 6000) return NextResponse.json({ error: "TEXT_TOO_LONG" }, { status: 413 });
+  const startedAt = Date.now();
+
+  // Prefer QORVYNA's local Piper model. Language selection and synthesis stay
+  // on the server PC; the authenticated client only receives the generated WAV.
+  const localTtsUrl = process.env.QORVYNA_LOCAL_TTS_URL?.trim() || "http://127.0.0.1:5081";
+  try {
+    const endpoint = new URL(localTtsUrl);
+    if (!["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname)) throw new Error("Local TTS must use loopback.");
+    const local = await fetch(`${localTtsUrl.replace(/\/+$/, "")}/synthesize`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, language }), signal: AbortSignal.timeout(25_000),
+    });
+    if (local.ok) {
+      const audioBytes = new Uint8Array(await local.arrayBuffer());
+      await adminDb().collection("ai_usage_logs").add({
+        user_id: user.uid, model: "piper-local-bn-en", request_type: "voice_synthesis",
+        token_usage: {}, latency_ms: Date.now() - startedAt, status: "ok", created_at: nowTs(),
+      }).catch(() => {});
+      return new NextResponse(audioBytes, { headers: {
+        "Content-Type": "audio/wav", "Content-Length": String(audioBytes.byteLength),
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "X-QORVYNA-Provider": "Local Piper", "X-QORVYNA-Model": "bn_BD-google-medium/en_US-lessac-medium",
+      } });
+    }
+  } catch { /* Optional cloud TTS below remains available when configured. */ }
+
   const openaiKey = keyPresent(process.env.OPENAI_API_KEY);
   const openaiTtsModel = process.env.OPENAI_TTS_MODEL?.trim() ?? "";
   if (!(openaiKey && openaiTtsModel)) {
-    return NextResponse.json({ error: "VOICE_TTS_NOT_CONFIGURED" }, { status: 503 });
+    return NextResponse.json({ error: "LOCAL_TTS_UNAVAILABLE" }, { status: 503 });
   }
 
-  const body = await req.json().catch(() => ({})) as { text?: unknown };
-  const text = typeof body.text === "string" ? body.text.trim() : "";
-  if (!text) return NextResponse.json({ error: "TEXT_REQUIRED" }, { status: 400 });
-  if (text.length > 6000) return NextResponse.json({ error: "TEXT_TOO_LONG" }, { status: 413 });
-
-  const startedAt = Date.now();
   const activeModel = openaiTtsModel;
 
   try {

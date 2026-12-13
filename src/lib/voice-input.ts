@@ -313,6 +313,20 @@ export function voiceErrorMessage(code: string): string {
       return "This browser cannot recognise that language. Choose Auto-detect to transcribe on the server.";
     case "VOICE_TRANSCRIPTION_NOT_CONFIGURED":
       return "Voice transcription is not configured on this deployment. Type your message, or choose a specific voice language in a desktop browser to use its built-in speech recognition.";
+    case "AI_PROVIDER_AUTH_FAILED":
+      return "The online speech provider rejected its credentials. Your recording is kept; update the provider key or try the local speech service again.";
+    case "AI_PROVIDER_RATE_LIMITED":
+      return "The speech provider is temporarily rate-limiting requests. Your recording is kept — wait a moment and try again.";
+    case "AI_PROVIDER_BILLING_REQUIRED":
+      return "The speech provider needs an active billing plan. Your recording is kept; try again after the provider is available.";
+    case "AI_PROVIDER_UNAVAILABLE":
+    case "AI_REQUEST_TIMEOUT":
+      return "The speech service is temporarily unavailable. Your recording is kept — try again.";
+    case "AI_GATEWAY_ERROR":
+      return "The local speech service did not answer. Check that QORVYNA and its local Whisper service are running, then try again.";
+    case "VOICE_UPLOAD_FAILED":
+    case "VOICE_STORAGE_FAILED":
+      return "The recording could not be saved. Check the connection and storage service, then try again.";
     case "AUDIO_SIZE_INVALID":
       return "That recording is too long to transcribe. Record a shorter message.";
     case "UNAUTHENTICATED":

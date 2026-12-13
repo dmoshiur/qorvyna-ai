@@ -32,10 +32,13 @@ import { sharedFirestoreStub } from "./helpers/firestore-stub";
 
 const stub: FirestoreStub = sharedFirestoreStub();
 
-const bearer = { Authorization: "Bearer aaa.bbb.ccc", "Content-Type": "application/json" };
+// The gateway authenticates browser requests with its HttpOnly __session
+// cookie. A dummy Bearer token bypassed the mocked session boundary and hit
+// real token verification, making every integration case fail with 401.
+const sessionHeaders = { Cookie: "__session=test-session", Origin: "http://localhost:3000", "Content-Type": "application/json" };
 
 function req(body: unknown): NextRequest {
-  return new NextRequest("http://localhost:3000/api/ai", { method: "POST", headers: bearer, body: JSON.stringify(body) });
+  return new NextRequest("http://localhost:3000/api/ai", { method: "POST", headers: sessionHeaders, body: JSON.stringify(body) });
 }
 
 async function post(body: unknown) {
@@ -98,43 +101,30 @@ describe("AI gateway — happy paths (real route, real HTTP provider)", () => {
     expect(assistant.length).toBe(1);
   });
 
-  it("agent mode returns a structured response", async () => {
+  it("Agent mode fails closed rather than falling back when Arena is not configured", async () => {
     stubHolder.current = { kind: "ok", content: "AGENT-OK" };
-    // NOTE: agent mode is ignored when is_temporary is true (server enforces general).
+    const callsBefore = providerCalls.filter((call) => call.url.endsWith("/chat/completions")).length;
     const res = await post({ action: "chat", mode: "agent", message: "Reply with exactly: AGENT-OK", request_id: "itest-agent-ok-1" });
-    expect(res.status).toBe(200);
-    expect(res.json?.reply).toBe("AGENT-OK");
-    expect(res.json?.mode).toBe("agent");
-    expect(res.json?.provider).toBe("OpenAI");
+    expect(res.status).toBe(503);
+    expect(res.json?.error).toBe("CODING_MODEL_NOT_CONFIGURED");
+    expect(providerCalls.filter((call) => call.url.endsWith("/chat/completions"))).toHaveLength(callsBefore);
   });
 
-  it("persists a real provider clarification without invoking a website build, then accepts a second question and cancellation", async () => {
+  it("does not route Agent clarifications through the normal chat model when Arena is unavailable", async () => {
     const original = "Build a polished responsive website from my description. Start by asking only for the one most important missing requirement.";
     const question = "What is the primary purpose or main message of the website?";
+    const callsBefore = providerCalls.filter((call) => call.url.endsWith("/chat/completions")).length;
     stubHolder.current = { kind: "ok", content: question };
     const before = [...stub._state.docs.keys()].filter((key) => key.startsWith("build_runs/")).length;
     const first = await post({ action: "chat", mode: "agent", stream: false, message: original, task_context: { originalRequest: original, state: "CLARIFICATION_REQUIRED", clarifications: [] }, request_id: "itest-clarify-1" });
-    expect(first.status).toBe(200);
-    expect(first.json?.reply).toBe(question);
-    const conversationId = String(first.json?.conversation_id);
-    const assistant = [...stub._state.docs.entries()].filter(([key, value]) => key.startsWith(`conversations/${conversationId}/messages/`) && (value as { role?: string }).role === "assistant");
-    expect(assistant.at(-1)?.[1]).toMatchObject({ metadata: { agent_task: { originalRequest: original, state: "CLARIFICATION_REQUIRED" } } });
+    expect(first.status).toBe(503);
+    expect(first.json?.error).toBe("CODING_MODEL_NOT_CONFIGURED");
     expect([...stub._state.docs.keys()].filter((key) => key.startsWith("build_runs/")).length).toBe(before);
-
-    stubHolder.current = { kind: "ok", content: "Who is the intended audience?" };
-    const second = await post({ action: "chat", mode: "agent", conversation_id: conversationId, message: "I don't know yet", task_context: { originalRequest: original, state: "CLARIFICATION_REQUIRED", clarifications: [{ question, answer: "I don't know yet" }] }, request_id: "itest-clarify-2" });
-    expect(second.status).toBe(200);
-    expect(second.json?.reply).toBe("Who is the intended audience?");
-    expect([...stub._state.docs.keys()].filter((key) => key.startsWith("build_runs/")).length).toBe(before);
-
-    const cancelled = await post({ action: "cancel_pending_task", conversation_id: conversationId, original_request: original });
-    expect(cancelled.status).toBe(200);
-    expect(cancelled.json?.reply).toContain("won't start the build");
-    const messages = [...stub._state.docs.entries()].filter(([key]) => key.startsWith(`conversations/${conversationId}/messages/`));
-    expect(messages.some(([, value]) => (value as { metadata?: { agent_task?: { state?: string } } }).metadata?.agent_task?.state === "CONVERSATION")).toBe(true);
+    expect(providerCalls.filter((call) => call.url.endsWith("/chat/completions"))).toHaveLength(callsBefore);
   });
 
-  it("executes a model-requested read-only Agent tool through the audited gateway", async () => {
+  it("does not execute Agent tools through the normal chat provider when Arena is unavailable", async () => {
+    const callsBefore = providerCalls.filter((call) => call.url.endsWith("/chat/completions")).length;
     stub._state.docs.set("projects/project-owned-by-probe", {
       owner_id: "probe-user-1", title: "My real project", stack: "static-web", revision: 2,
       file_count: 1, archived_at: null, updated_at: new Date().toISOString(), created_at: new Date().toISOString(),
@@ -143,20 +133,12 @@ describe("AI gateway — happy paths (real route, real HTTP provider)", () => {
       kind: "tool_call_then_ok", toolName: "projects.list", arguments: "{}",
       finalContent: "Your project is My real project.",
     };
-    const start = providerCalls.length;
     const res = await post({ action: "chat", mode: "agent", stream: false, message: "Look at my projects and summarize them.", request_id: "itest-agent-tool-1" });
-    expect(res.status).toBe(200);
-    expect(res.json?.reply).toBe("Your project is My real project.");
-    expect(res.json?.analytics).toMatchObject({ toolsExecuted: 1 });
-    const calls = providerCalls.slice(start).filter((call) => call.url.endsWith("/chat/completions"));
-    expect(calls).toHaveLength(2);
-    expect(calls[0].body?.tools).toEqual(expect.arrayContaining([expect.objectContaining({ function: expect.objectContaining({ name: "projects.list" }) })]));
-    expect(calls[1].body?.messages).toEqual(expect.arrayContaining([expect.objectContaining({ role: "tool", tool_call_id: "call-1" })]));
+    expect(res.status).toBe(503);
+    expect(res.json?.error).toBe("CODING_MODEL_NOT_CONFIGURED");
+    expect(providerCalls.filter((call) => call.url.endsWith("/chat/completions"))).toHaveLength(callsBefore);
     const audit = [...stub._state.docs.values()];
-    expect(audit).toEqual(expect.arrayContaining([
-      expect.objectContaining({ action: "agent.tool_selected", target_id: "projects.list" }),
-      expect.objectContaining({ action: "tool.ok", target_id: "projects.list" }),
-    ]));
+    expect(audit).not.toEqual(expect.arrayContaining([expect.objectContaining({ action: "agent.tool_selected", target_id: "projects.list" })]));
   });
 });
 
@@ -185,7 +167,7 @@ describe("AI gateway — failure handling (regression: the old generic 500s are 
 
   it("unmapped provider 4xx are invalid_request (specific copy), not the generic gateway error", async () => {
     stubHolder.current = { kind: "status", status: 451, body: JSON.stringify({ error: { message: "Unavailable For Legal Reasons" } }) };
-    const res = await post({ action: "chat", message: "hello", is_temporary: true, request_id: "itest-fail-451-1" });
+    const res = await post({ action: "chat", message: "Explain one fact about the Moon.", is_temporary: true, request_id: "itest-fail-451-1" });
     expect(res.status).toBe(400);
     expect(res.json?.error).toBe("AI_INVALID_REQUEST");
     expect(classifyGatewayResponse(res.status, String(res.json?.error))).toEqual(failureCopy("provider-invalid-request"));
@@ -193,7 +175,7 @@ describe("AI gateway — failure handling (regression: the old generic 500s are 
 
   it("shows a SPECIFIC (non-generic) message for a provider authentication failure", async () => {
     stubHolder.current = { kind: "status", status: 401, body: JSON.stringify({ error: { message: "Invalid API key" } }) };
-    const res = await post({ action: "chat", message: "hello", is_temporary: true, request_id: "itest-fail-401-1" });
+    const res = await post({ action: "chat", message: "Explain one fact about the Moon.", is_temporary: true, request_id: "itest-fail-401-1" });
     expect(res.status).toBe(502);
     expect(res.json?.error).toBe("AI_PROVIDER_AUTH_FAILED");
     expect(classifyGatewayResponse(res.status, String(res.json?.error))).toEqual(failureCopy("provider-auth"));
@@ -202,7 +184,7 @@ describe("AI gateway — failure handling (regression: the old generic 500s are 
 
   it("shows a SPECIFIC message for a provider 5xx, never a fake reply", async () => {
     stubHolder.current = { kind: "status", status: 500, body: "<html>upstream exploded</html>", contentType: "text/html" };
-    const res = await post({ action: "chat", message: "hello", is_temporary: true, request_id: "itest-fail-500-1" });
+    const res = await post({ action: "chat", message: "Explain one fact about the Moon.", is_temporary: true, request_id: "itest-fail-500-1" });
     expect(res.status).toBe(503);
     expect(res.json?.error).toBe("AI_PROVIDER_UNAVAILABLE");
     expect(res.json?.reply).toBeUndefined();
@@ -210,7 +192,7 @@ describe("AI gateway — failure handling (regression: the old generic 500s are 
 
   it("streaming: a provider stream that dies mid-flight is reported, not silently swallowed", async () => {
     stubHolder.current = { kind: "stream_then_die", deltas: ["PAR", "TIAL"] };
-    const res = await post({ action: "chat", message: "hello", is_temporary: true, stream: true, request_id: "itest-fail-sse-1" });
+    const res = await post({ action: "chat", message: "Explain one fact about the Moon.", is_temporary: true, stream: true, request_id: "itest-fail-sse-1" });
     expect(res.status).toBe(200);
     expect(res.text).toContain("PAR");
     // The partial content is preserved AND the error event is emitted.

@@ -24,3 +24,55 @@
 @import "../styles/chat.css";
 @import "../styles/certificate.css";
 @import "../styles/utilities.css";
+/* One compact, text-free progress popup for OAuth redirects. */
+.oauth-redirect-overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(5 9 22 / 58%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.oauth-redirect-orbit {
+  position: relative;
+  display: grid;
+  width: 76px;
+  height: 76px;
+  place-items: center;
+  border: 1px solid rgb(101 151 255 / 24%);
+  border-radius: 50%;
+  background: rgb(15 24 48 / 88%);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 35%), 0 0 36px rgb(46 112 255 / 14%);
+}
+.oauth-redirect-orbit::before,
+.oauth-redirect-orbit::after {
+  position: absolute;
+  inset: 13px;
+  border: 2px solid transparent;
+  border-top-color: #58a6ff;
+  border-right-color: #704dff;
+  border-radius: 50%;
+  content: "";
+  animation: oauth-orbit 1s linear infinite;
+}
+.oauth-redirect-orbit::after {
+  inset: 21px;
+  border-top-color: #4ce0d2;
+  border-right-color: transparent;
+  animation-duration: 1.45s;
+  animation-direction: reverse;
+}
+.oauth-redirect-orbit > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #9bc7ff;
+  box-shadow: 0 0 14px #58a6ff;
+}
+@keyframes oauth-orbit { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .oauth-redirect-orbit::before,
+  .oauth-redirect-orbit::after { animation-duration: 3s; }
+}

@@ -17,16 +17,18 @@ import { getGithubConnection } from "@/lib/server/github";
 import { assertGithubMcpConsent, githubMcpFileSchema, readGithubMcpFile } from "@/lib/server/mcp/github";
 import { loadProjectFiles } from "@/lib/server/projects";
 import { safeAgentPath } from "@/lib/ai/agent";
+import { isAdmin } from "@/lib/server/rpc";
+import { getActivepiecesConnection } from "@/lib/server/mcp/activepieces";
 
 export type McpConnectorStatus = "ready" | "disabled" | "not_connected" | "not_configured";
 
 export type McpConnectorDescriptor = {
-  id: "workspace_projects" | "github_mcp" | "google_drive_mcp" | "gmail_mcp";
+  id: "workspace_projects" | "github_mcp" | "google_drive_mcp" | "gmail_mcp" | "activepieces_mcp";
   label: string;
   provider: string;
   transport: "local_governed" | "streamable_http" | "https_readonly";
   endpoint: string;
-  readOnly: true;
+  readOnly: boolean;
   guardianConsentRequired: boolean;
   approvalRequired: boolean;
   operations: string[];
@@ -35,9 +37,12 @@ export type McpConnectorDescriptor = {
   /** ISO timestamp of the last time this connector was verified reachable/ready
    * — surfaces an operational status rather than a static roadmap (review P1-4). */
   lastVerifiedAt: string | null;
+  /** Private console link for platform admins only. */
+  applicationUrl?: string | null;
 };
 
 export async function listMcpConnectors(db: Db, user: SessionUser): Promise<McpConnectorDescriptor[]> {
+  const platformAdmin = await isAdmin(db, user.uid).catch(() => false);
   const ghEnabled = process.env.QORVYNA_GITHUB_MCP_ENABLED === "true";
   const ghConn = await getGithubConnection(user.uid).catch(() => null);
 
@@ -46,8 +51,31 @@ export async function listMcpConnectors(db: Db, user: SessionUser): Promise<McpC
 
   const gmailEnabled = process.env.QORVYNA_GMAIL_MCP_ENABLED === "true";
   const gmailConfigured = Boolean(process.env.GOOGLE_GMAIL_CLIENT_ID && process.env.GOOGLE_GMAIL_CLIENT_SECRET);
+  const activepieces = await getActivepiecesConnection(user.uid).catch(() => ({ connected: false as const }));
 
   return [
+    {
+      id: "activepieces_mcp",
+      label: "Activepieces Docker MCP",
+      provider: "Activepieces",
+      transport: "streamable_http",
+      endpoint: process.env.AP_MCP_URL?.trim() || "http://127.0.0.1:8080/mcp/platform",
+      // Activepieces can expose write actions as well as reads; each action is
+      // shown to the user and requires a separate explicit approval in chat.
+      readOnly: false,
+      guardianConsentRequired: false,
+      approvalRequired: true,
+      operations: ["list_tools", "run_user_approved_tool"],
+      // Never label the connector ready from deployment configuration alone.
+      status: process.env.QORVYNA_ACTIVEPIECES_MCP_ENABLED === "true" ? (activepieces.connected ? "ready" : "not_connected") : "disabled",
+      detail: activepieces.connected
+        ? "Your Activepieces account is connected. Tools are discovered live and mutating calls require your explicit approval."
+        : process.env.QORVYNA_ACTIVEPIECES_MCP_ENABLED === "true"
+          ? "Connect your Activepieces account to discover its enabled tools. OAuth credentials are encrypted and stored per user."
+          : "Detected on this PC but disabled until QORVYNA_ACTIVEPIECES_MCP_ENABLED=true is set.",
+      lastVerifiedAt: activepieces.connected ? activepieces.connectedAt ?? null : null,
+      applicationUrl: platformAdmin ? (process.env.AP_FRONTEND_URL?.trim() || "https://automation.thamjj13.top") : null,
+    },
     {
       id: "workspace_projects",
       label: "QORVYNA Workspace Projects MCP",

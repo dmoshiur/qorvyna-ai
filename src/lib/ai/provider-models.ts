@@ -14,10 +14,11 @@
 
 import "server-only";
 import type { Db } from "@/lib/firebase/admin";
-import { nowTs } from "@/lib/firebase/admin";
+import { randomUUID } from "node:crypto";
+import { privateSupabase, privateSupabaseConfigured, PrivateSupabaseError } from "@/lib/server/supabase-private";
 import { RpcError } from "@/lib/server/errors";
 import { providerInfo, type ProviderType } from "@/lib/ai/providers";
-import { PROVIDER_ACCOUNTS_COLLECTION } from "@/lib/ai/accounts";
+
 
 export const PROVIDER_MODELS_COLLECTION = "provider_models";
 
@@ -50,104 +51,106 @@ function normalizeContextTokens(value: unknown): number | null {
   return parsed;
 }
 
-function toStored(doc: { id: string; data: () => Record<string, unknown> | undefined }) {
-  const data = doc.data() as Record<string, unknown> | undefined;
-  const provider = providerInfo(String(data?.provider ?? ""))?.type ?? "groq";
+function toStored(row: { id: string; model_id?: string; label?: string; account_id?: string; provider?: string; context_tokens?: number | null; enabled?: boolean; created_at?: string | null }) {
+  const provider = providerInfo(String(row.provider ?? ""))?.type ?? "groq";
   return {
-    doc_id: doc.id,
-    model_id: String(data?.model_id ?? ""),
-    label: String(data?.label ?? ""),
-    account_id: String(data?.account_id ?? ""),
-    provider,
-    provider_label: providerInfo(provider)?.label ?? provider,
-    context_tokens: normalizeContextTokens(data?.context_tokens),
-    enabled: data?.enabled !== false,
-    created_at: (data?.created_at as { toDate?: () => Date } | undefined)?.toDate?.().toISOString() ?? null,
+    doc_id: row.id, model_id: String(row.model_id ?? ""), label: String(row.label ?? ""), account_id: String(row.account_id ?? ""),
+    provider, provider_label: providerInfo(provider)?.label ?? provider,
+    context_tokens: normalizeContextTokens(row.context_tokens), enabled: row.enabled !== false, created_at: row.created_at ?? null,
   } satisfies StoredProviderModel;
 }
 
-/** Every admin-added model across all provider accounts. */
+async function modelRows(query = "select=*") {
+  return privateSupabase<Array<{ id: string; model_id?: string; label?: string; account_id?: string; provider?: string; context_tokens?: number | null; enabled?: boolean; created_at?: string | null }>>(`qorvyna_provider_models?${query}`);
+}
+
+async function documentModelRows(d: Db) {
+  const snapshot = await d.collection(PROVIDER_MODELS_COLLECTION).get();
+  return snapshot.docs.map((doc) => ({ id: doc.id, ...(doc.data() ?? {}) })) as Array<{ id: string; model_id?: string; label?: string; account_id?: string; provider?: string; context_tokens?: number | null; enabled?: boolean; created_at?: string | null }>;
+}
+
+async function documentProviderRowsForModelFallback(d: Db, accountId: string) {
+  const snapshot = await d.collection("provider_accounts").where("account_id", "==", accountId).limit(1).get();
+  return snapshot.docs.map((doc) => ({ id: doc.id, ...(doc.data() ?? {}) })) as Array<{ id: string; main_model_doc_id?: string | null }>;
+}
+
 export async function listProviderModels(d: Db): Promise<StoredProviderModel[]> {
-  const snap = await d.collection(PROVIDER_MODELS_COLLECTION).get();
-  return snap.docs.map(toStored).sort((a, b) => (a.label || a.model_id).localeCompare(b.label || b.model_id));
+  const rows = privateSupabaseConfigured() ? await modelRows("select=*&order=created_at.asc") : await documentModelRows(d);
+  return rows.map(toStored).sort((a, b) => (a.label || a.model_id).localeCompare(b.label || b.model_id));
 }
 
-/** Models attached to one provider account (identified by its account hash id). */
 export async function listModelsForAccount(d: Db, accountId: string): Promise<StoredProviderModel[]> {
-  const snap = await d.collection(PROVIDER_MODELS_COLLECTION).where("account_id", "==", accountId).get();
-  return snap.docs.map(toStored);
+  const rows = privateSupabaseConfigured() ? await modelRows(`select=*&account_id=eq.${encodeURIComponent(accountId)}&order=created_at.asc`) : await documentModelRows(d).then((items) => items.filter((item) => item.account_id === accountId));
+  return rows.map(toStored);
 }
 
-/** Add a model to a connected provider account. */
-export async function addProviderModel(
-  d: Db,
-  input: { accountId: string; modelId: string; label?: string; contextTokens?: number | null; provider?: string; addedBy?: string },
-): Promise<{ model_id: string }> {
+export async function addProviderModel(d: Db, input: { accountId: string; modelId: string; label?: string; contextTokens?: number | null; provider?: string; addedBy?: string }): Promise<{ model_id: string }> {
   const provider = providerInfo(input.provider ?? "groq");
   if (!provider) throw new RpcError("INVALID_PROVIDER", 400, "That provider type is not supported.");
   const accountId = typeof input.accountId === "string" ? input.accountId.trim() : "";
   const modelId = normalizeModelId(input.modelId);
-  if (!accountId) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Choose the provider account this model belongs to.");
-  if (!modelId) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "The model ID must be between 1 and 220 characters with no spaces.");
+  if (!accountId || !modelId) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Choose a provider account and a valid model ID.");
   const existing = await listProviderModels(d);
-  if (existing.some((model) => model.account_id === accountId && model.model_id === modelId)) {
-    throw new RpcError("PROVIDER_MODEL_EXISTS", 409, "This model is already added to that provider account.");
+  if (existing.some((model) => model.account_id === accountId && model.model_id === modelId)) throw new RpcError("PROVIDER_MODEL_EXISTS", 409, "This model is already added to that provider account.");
+  const id = randomUUID();
+  try {
+    const row = {
+      id, provider: provider.type, account_id: accountId, model_id: modelId,
+      label: (typeof input.label === "string" ? input.label.trim() : "").slice(0, 80) || modelId,
+      context_tokens: normalizeContextTokens(input.contextTokens), enabled: true, added_by: input.addedBy ?? "",
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    };
+    if (privateSupabaseConfigured()) await privateSupabase("qorvyna_provider_models", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([row]) });
+    else await d.collection(PROVIDER_MODELS_COLLECTION).doc(id).set(row);
+  } catch (error) {
+    if (error instanceof PrivateSupabaseError && error.status === 409) throw new RpcError("PROVIDER_MODEL_EXISTS", 409, "This model is already added to that provider account.");
+    throw error;
   }
-  const ref = await d.collection(PROVIDER_MODELS_COLLECTION).add({
-    provider: provider.type,
-    account_id: accountId,
-    model_id: modelId,
-    label: (typeof input.label === "string" ? input.label.trim() : "").slice(0, 80) || modelId,
-    context_tokens: normalizeContextTokens(input.contextTokens),
-    enabled: true,
-    added_by: input.addedBy ?? "",
-    created_at: nowTs(),
-    updated_at: nowTs(),
-  });
-  return { model_id: ref.id };
+  return { model_id: id };
 }
 
 export async function updateProviderModel(d: Db, modelRefId: string, patch: { label?: string; enabled?: boolean }): Promise<void> {
-  const ref = d.collection(PROVIDER_MODELS_COLLECTION).doc(modelRefId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new RpcError("NOT_FOUND", 404);
-  const before = snap.data() as { account_id?: string } | undefined;
-  await ref.set({
-    ...(typeof patch.label === "string" ? { label: patch.label.trim().slice(0, 80) } : {}),
-    ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
-    updated_at: nowTs(),
-  }, { merge: true });
-  if (patch.enabled === false) await reconcileAccountMainModel(d, String(before?.account_id ?? ""), modelRefId);
+  const rows = privateSupabaseConfigured() ? await modelRows(`select=id,account_id&id=eq.${encodeURIComponent(modelRefId)}&limit=1`) : await documentModelRows(d).then((items) => items.filter((item) => item.id === modelRefId));
+  const before = rows[0];
+  if (!before) throw new RpcError("NOT_FOUND", 404);
+  const update = {
+      ...(typeof patch.label === "string" ? { label: patch.label.trim().slice(0, 80) } : {}),
+      ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}), updated_at: new Date().toISOString(),
+  };
+  if (!privateSupabaseConfigured()) await d.collection(PROVIDER_MODELS_COLLECTION).doc(modelRefId).update(update);
+  else await privateSupabase(`qorvyna_provider_models?id=eq.${encodeURIComponent(modelRefId)}`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({
+      ...update,
+    }),
+  });
+  if (patch.enabled === false) await reconcileAccountMainModel(d, String(before.account_id ?? ""), modelRefId);
 }
 
-/**
- * Keep the MAIN-gateway selection coherent when a registered model goes away
- * (removed, or disabled): if `modelRefId` is the model an account was promoted
- * with, promote the account's next enabled model — or clear the selection, so
- * routing, the health endpoints and the admin panel all agree the model is
- * gone instead of leaving a ghost main gateway behind it.
- */
 async function reconcileAccountMainModel(d: Db, accountId: string, modelRefId: string): Promise<void> {
   if (!accountId) return;
-  const accounts = await d.collection(PROVIDER_ACCOUNTS_COLLECTION).where("account_id", "==", accountId).get();
-  const target = accounts.docs.find((doc) => (doc.data() as { main_model_doc_id?: string } | undefined)?.main_model_doc_id === modelRefId);
-  if (!target) return;
+  const accounts = privateSupabaseConfigured()
+    ? await privateSupabase<Array<{ id: string; main_model_doc_id?: string | null }>>(`qorvyna_provider_accounts?select=id,main_model_doc_id&account_id=eq.${encodeURIComponent(accountId)}&limit=1`)
+    : await documentProviderRowsForModelFallback(d, accountId);
+  const target = accounts[0];
+  if (!target || target.main_model_doc_id !== modelRefId) return;
   const remaining = (await listProviderModels(d)).filter((model) => model.account_id === accountId && model.enabled && model.doc_id !== modelRefId);
   const next = remaining[0] ?? null;
-  await target.ref.set(
-    {
+  const update = {
       ...(next ? { model: next.model_id, main_model_doc_id: next.doc_id } : { model: "", main: false, main_model_doc_id: null }),
-      updated_at: nowTs(),
-    },
-    { merge: true },
-  );
+      updated_at: new Date().toISOString(),
+  };
+  if (!privateSupabaseConfigured()) await d.collection("provider_accounts").doc(target.id).update(update);
+  else await privateSupabase(`qorvyna_provider_accounts?id=eq.${encodeURIComponent(target.id)}`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({
+      ...update,
+    }),
+  });
 }
 
 export async function removeProviderModel(d: Db, modelRefId: string): Promise<void> {
-  const ref = d.collection(PROVIDER_MODELS_COLLECTION).doc(modelRefId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new RpcError("NOT_FOUND", 404);
-  const removed = snap.data() as { account_id?: string; model_id?: string } | undefined;
-  await ref.delete();
-  await reconcileAccountMainModel(d, String(removed?.account_id ?? ""), modelRefId);
+  const rows = privateSupabaseConfigured() ? await modelRows(`select=id,account_id&id=eq.${encodeURIComponent(modelRefId)}&limit=1`) : await documentModelRows(d).then((items) => items.filter((item) => item.id === modelRefId));
+  if (!rows[0]) throw new RpcError("NOT_FOUND", 404);
+  if (!privateSupabaseConfigured()) await d.collection(PROVIDER_MODELS_COLLECTION).doc(modelRefId).delete();
+  else await privateSupabase(`qorvyna_provider_models?id=eq.${encodeURIComponent(modelRefId)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
+  await reconcileAccountMainModel(d, String(rows[0].account_id ?? ""), modelRefId);
 }

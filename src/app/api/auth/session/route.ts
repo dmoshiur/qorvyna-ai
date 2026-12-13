@@ -52,10 +52,10 @@ export async function POST(req: NextRequest) {
 
   let decoded: Awaited<ReturnType<ReturnType<typeof adminAuth>["verifyIdToken"]>>;
   try {
-    decoded = await adminAuth().verifyIdToken(idToken, true);
+    decoded = await adminAuth().verifyIdToken(idToken);
   } catch {
     return noStoreJson(
-      { error: { code: "INVALID_TOKEN", message: "The Firebase ID token is invalid or expired; sign in again." } },
+      { error: { code: "INVALID_TOKEN", message: "The Supabase access token is invalid or expired; sign in again." } },
       401,
     );
   }
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
         error: {
           code: "SESSION_MINT_FAILED",
           message:
-            "The server could not create the session cookie. Check FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY on the host.",
+            "The server could not create the session cookie. Check QORVYNA_SUPABASE_AUTH_URL / QORVYNA_SUPABASE_SERVICE_ROLE_KEY on the host.",
         },
       },
       500,
@@ -145,7 +145,7 @@ export async function GET(req: NextRequest) {
     });
   } catch {
     // Invalid/expired/revoked cookie: the client mints a fresh one when it
-    // holds a Firebase user, or treats the visitor as signed out.
+    // holds a Supabase Auth user, or treats the visitor as signed out.
     return noStoreJson({ authenticated: false });
   }
 }

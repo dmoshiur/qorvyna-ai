@@ -139,7 +139,7 @@ export function beginArtifact(state: ArtifactState): ArtifactState {
 }
 
 /** Generating → Ready. */
-export function completeArtifact(state: ArtifactState, filename?: string): ArtifactState {
+export function completeArtifact(state: ArtifactState, filename?: string, durationMs?: number): ArtifactState {
   if (state.status !== "generating") return state;
   const readyAt = Date.now();
   return {
@@ -147,7 +147,7 @@ export function completeArtifact(state: ArtifactState, filename?: string): Artif
     status: "ready",
     filename: filename ?? state.filename,
     readyAt,
-    durationMs: state.requestedAt ? readyAt - state.requestedAt : null,
+    durationMs: typeof durationMs === "number" ? Math.max(0, durationMs) : state.requestedAt ? readyAt - state.requestedAt : null,
     error: null,
   };
 }

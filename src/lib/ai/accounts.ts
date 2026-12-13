@@ -19,9 +19,9 @@
 // process-local state is not a substitute for a distributed organization-level
 // quota service.
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Db } from "@/lib/firebase/admin";
-import { nowTs } from "@/lib/firebase/admin";
+import { privateSupabase, privateSupabaseConfigured, privateSupabaseRpc } from "@/lib/server/supabase-private";
 import { canEncryptSecrets, decryptSecret, encryptSecret } from "@/lib/ai/image/config";
 import { RpcError } from "@/lib/server/errors";
 import {
@@ -439,166 +439,112 @@ const COLLECTION = "provider_accounts";
 export const PROVIDER_ACCOUNTS_COLLECTION = COLLECTION;
 
 /** Load admin-registered accounts into memory (cached; safe to call on every request). */
+export type SupabaseProviderAccountRow = {
+  id: string; account_id: string; provider: string; label: string; base_url: string; api_key_encrypted: string; key_hint?: string;
+  enabled?: boolean; model?: string; main?: boolean; main_model_doc_id?: string | null; created_at?: string; added_by?: string;
+  last_test_at?: string | null; last_test_ok?: boolean | null; last_test_status?: number | null; last_test_category?: string | null;
+  last_test_detail?: string | null; last_test_model?: string | null; last_test_latency_ms?: number | null; last_ok_at?: string | null; updated_at?: string;
+};
+
+async function supabaseProviderRows(query = "select=*"): Promise<SupabaseProviderAccountRow[]> {
+  return privateSupabase<SupabaseProviderAccountRow[]>(`qorvyna_provider_accounts?${query}`);
+}
+
+// The application uses the private Supabase provider table in every configured
+// deployment. Keep the Db adapter as a no-service fallback for isolated tests
+// and local tooling, where callers explicitly supply an in-memory Db.
+async function documentProviderRows(d: Db): Promise<SupabaseProviderAccountRow[]> {
+  const snapshot = await d.collection(COLLECTION).get();
+  return snapshot.docs.map((doc) => ({ id: doc.id, ...(doc.data() ?? {}) })) as SupabaseProviderAccountRow[];
+}
+
+/** Load admin-registered accounts from the private Supabase key store. */
 export async function ensureAccounts(d: Db | null | undefined, force = false): Promise<void> {
-  if (!d) return;
+  if (!privateSupabaseConfigured() && !d) return;
   const now = Date.now();
   if (!force && now - adminLoadedAt < ADMIN_CACHE_MS) return;
   if (adminLoading) return adminLoading;
   adminLoading = (async () => {
     try {
-      const snap = await d.collection(COLLECTION).get();
+      const rows = privateSupabaseConfigured()
+        ? await supabaseProviderRows("select=id,account_id,provider,label,base_url,api_key_encrypted,enabled,model,main&order=created_at.asc")
+        : await documentProviderRows(d!);
       const next: ProviderAccount[] = [];
-      for (const doc of snap.docs) {
-        const data = doc.data() as { provider?: string; label?: string; base_url?: string; api_key_encrypted?: string; enabled?: boolean; model?: string; main?: boolean };
-        const provider = providerInfo(String(data.provider ?? ""));
-        if (!provider || !data.api_key_encrypted) continue;
-        const key = secret(decryptSecret(data.api_key_encrypted));
-        if (!key) continue; // encrypted with a secret this deployment no longer has
-        const baseUrl = normalizeProviderBaseUrl(provider.type, String(data.base_url ?? "")) || provider.defaultBaseUrl;
+      for (const row of rows) {
+        const provider = providerInfo(String(row.provider ?? ""));
+        if (!provider || !row.api_key_encrypted) continue;
+        const key = secret(decryptSecret(row.api_key_encrypted));
+        if (!key) continue;
+        const baseUrl = normalizeProviderBaseUrl(provider.type, String(row.base_url ?? "")) || provider.defaultBaseUrl;
         next.push({
-          id: accountIdForKey(key),
-          label: String(data.label ?? `${provider.label} account`).slice(0, 60),
-          provider: provider.type,
-          baseUrl,
-          source: "admin",
-          key,
-          enabled: data.enabled !== false,
-          model: sanitizeGatewayModel(data.model) || defaultGatewayModel(provider.type),
-          main: data.main === true && canBeMainGateway(provider.type),
+          id: String(row.account_id), label: String(row.label ?? `${provider.label} account`).slice(0, 60),
+          provider: provider.type, baseUrl, source: "admin", key, enabled: row.enabled !== false,
+          model: sanitizeGatewayModel(row.model) || defaultGatewayModel(provider.type), main: row.main === true,
         });
       }
       adminAccounts = next;
       adminLoadedAt = Date.now();
-    } catch {
-      // Storage is unreachable: keep whatever was loaded before. Environment
-      // accounts keep working either way.
+    } catch (error) {
+      console.error("[QORVYNA] Supabase provider-key store unavailable", error instanceof Error ? error.name : "unknown");
       adminLoadedAt = Date.now() - ADMIN_CACHE_MS + 5_000;
-    } finally {
-      adminLoading = null;
-    }
+    } finally { adminLoading = null; }
   })();
   return adminLoading;
 }
 
 export type StoredAccount = {
-  doc_id: string;
-  id: string;
-  label: string;
-  provider: ProviderType;
-  provider_label: string;
-  base_url: string;
-  enabled: boolean;
-  key_hint: string;
-  created_at: string | null;
-  readable: boolean;
-  /** Chat model used when this account is the main gateway ("" = not applicable). */
-  model: string;
-  /** Registered model document selected as main, when applicable. */
-  main_model_doc_id: string | null;
-  /** Whether this account is the MAIN AI gateway. */
-  main: boolean;
-  /** Whether this provider family can be promoted to the main gateway. */
-  can_be_main: boolean;
-  /** Latest real provider test (null = this account has never been tested). */
-  last_test_at: string | null;
-  last_test_ok: boolean | null;
-  last_test_status: number | null;
-  last_test_category: string | null;
-  last_test_detail: string | null;
-  last_test_model: string | null;
-  last_test_latency_ms: number | null;
-  /** Timestamp of the most recent request the provider accepted. */
-  last_ok_at: string | null;
+  doc_id: string; id: string; label: string; provider: ProviderType; provider_label: string; base_url: string; enabled: boolean;
+  key_hint: string; created_at: string | null; readable: boolean; model: string; main_model_doc_id: string | null;
+  main: boolean; can_be_main: boolean; last_test_at: string | null; last_test_ok: boolean | null; last_test_status: number | null;
+  last_test_category: string | null; last_test_detail: string | null; last_test_model: string | null;
+  last_test_latency_ms: number | null; last_ok_at: string | null;
 };
 
+function storedAccount(row: SupabaseProviderAccountRow): StoredAccount {
+  const provider = providerInfo(String(row.provider ?? ""))?.type ?? "groq";
+  return {
+    doc_id: row.id, id: String(row.account_id ?? ""), label: String(row.label ?? "Provider account"), provider,
+    provider_label: providerInfo(provider)?.label ?? provider,
+    base_url: normalizeProviderBaseUrl(provider, String(row.base_url ?? "")) || providerInfo(provider)?.defaultBaseUrl || "",
+    enabled: row.enabled !== false, key_hint: String(row.key_hint ?? ""), created_at: row.created_at ?? null,
+    readable: Boolean(row.api_key_encrypted && decryptSecret(row.api_key_encrypted)),
+    model: sanitizeGatewayModel(row.model) || defaultGatewayModel(provider), main: row.main === true,
+    main_model_doc_id: row.main_model_doc_id ?? null, can_be_main: canBeMainGateway(provider),
+    last_test_at: row.last_test_at ?? null, last_test_ok: typeof row.last_test_ok === "boolean" ? row.last_test_ok : null,
+    last_test_status: typeof row.last_test_status === "number" ? row.last_test_status : null,
+    last_test_category: row.last_test_category ?? null, last_test_detail: row.last_test_detail ?? null,
+    last_test_model: row.last_test_model ?? null, last_test_latency_ms: row.last_test_latency_ms ?? null, last_ok_at: row.last_ok_at ?? null,
+  };
+}
+
 export async function listStoredAccounts(d: Db): Promise<StoredAccount[]> {
-  const snap = await d.collection(COLLECTION).get();
-  return snap.docs.map((doc) => {
-    const data = doc.data() as {
-      provider?: string; label?: string; base_url?: string; enabled?: boolean; key_hint?: string; account_id?: string;
-      api_key_encrypted?: string; created_at?: { toDate?: () => Date }; model?: string; main?: boolean; main_model_doc_id?: string;
-      last_test_at?: { toDate?: () => Date } | string; last_test_ok?: boolean; last_test_status?: number | null;
-      last_test_category?: string | null; last_test_detail?: string | null; last_test_model?: string | null;
-      last_test_latency_ms?: number | null; last_ok_at?: { toDate?: () => Date } | string;
-    };
-    const provider = providerInfo(String(data.provider ?? ""))?.type ?? "groq";
-    const baseUrl = normalizeProviderBaseUrl(provider, String(data.base_url ?? ""));
-    const asIso = (value: { toDate?: () => Date } | string | Date | undefined): string | null => {
-      if (!value) return null;
-      if (typeof value === "string") return value;
-      if (value instanceof Date) return value.toISOString();
-      return value.toDate?.().toISOString() ?? null;
-    };
-    return {
-      doc_id: doc.id,
-      id: String(data.account_id ?? ""),
-      label: String(data.label ?? "Provider account"),
-      provider,
-      provider_label: providerInfo(provider)?.label ?? provider,
-      base_url: baseUrl || (providerInfo(provider)?.defaultBaseUrl ?? ""),
-      enabled: data.enabled !== false,
-      key_hint: String(data.key_hint ?? ""),
-      created_at: data.created_at?.toDate?.().toISOString() ?? null,
-      readable: Boolean(data.api_key_encrypted && decryptSecret(data.api_key_encrypted)),
-      model: sanitizeGatewayModel(data.model) || defaultGatewayModel(provider),
-      main: data.main === true && canBeMainGateway(provider),
-      main_model_doc_id: typeof data.main_model_doc_id === "string" ? data.main_model_doc_id : null,
-      can_be_main: canBeMainGateway(provider),
-      last_test_at: asIso(data.last_test_at),
-      last_test_ok: typeof data.last_test_ok === "boolean" ? data.last_test_ok : null,
-      last_test_status: typeof data.last_test_status === "number" ? data.last_test_status : null,
-      last_test_category: typeof data.last_test_category === "string" ? data.last_test_category : null,
-      last_test_detail: typeof data.last_test_detail === "string" ? data.last_test_detail : null,
-      last_test_model: typeof data.last_test_model === "string" ? data.last_test_model : null,
-      last_test_latency_ms: typeof data.last_test_latency_ms === "number" ? data.last_test_latency_ms : null,
-      last_ok_at: asIso(data.last_ok_at),
-    };
+  const rows = privateSupabaseConfigured() ? await supabaseProviderRows("select=*&order=created_at.asc") : await documentProviderRows(d);
+  return rows.map(storedAccount);
+}
+
+export async function recordStoredAccountVerification(d: Db, docId: string, result: {
+  ok: boolean; status: number | null; category: string | null; detail: string | null; model: string | null; latency_ms: number | null;
+}, testedAt = new Date().toISOString()): Promise<void> {
+  if (!privateSupabaseConfigured()) {
+    await d.collection(COLLECTION).doc(docId).update({
+      last_test_at: testedAt, last_test_ok: result.ok, last_test_status: result.status,
+      last_test_category: result.category, last_test_detail: (result.detail ?? "").slice(0, 400),
+      last_test_model: result.model, last_test_latency_ms: result.latency_ms,
+      ...(result.ok ? { last_ok_at: testedAt } : {}), updated_at: testedAt,
+    });
+    return;
+  }
+  await privateSupabase(`qorvyna_provider_accounts?id=eq.${encodeURIComponent(docId)}`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ last_test_at: testedAt, last_test_ok: result.ok, last_test_status: result.status,
+      last_test_category: result.category, last_test_detail: (result.detail ?? "").slice(0, 400),
+      last_test_model: result.model, last_test_latency_ms: result.latency_ms,
+      ...(result.ok ? { last_ok_at: testedAt } : {}), updated_at: testedAt }),
   });
 }
 
-/**
- * Persist the outcome of an admin provider test on the account document: the
- * latest test timestamp/status plus — only after a successful test — the last
- * successful request time. A failed test never erases a previous success, and
- * nothing here ever stores credential material.
- */
-export async function recordStoredAccountVerification(
-  d: Db,
-  docId: string,
-  result: {
-    ok: boolean;
-    status: number | null;
-    category: string | null;
-    detail: string | null;
-    model: string | null;
-    latency_ms: number | null;
-  },
-  testedAt = new Date().toISOString(),
-): Promise<void> {
-  const ref = d.collection(COLLECTION).doc(docId);
-  const snap = await ref.get();
-  if (!snap.exists || !snap.data()?.provider) return;
-  await ref.set(
-    {
-      last_test_at: testedAt,
-      last_test_ok: result.ok,
-      last_test_status: result.status,
-      last_test_category: result.category,
-      last_test_detail: (result.detail ?? "").slice(0, 400),
-      last_test_model: result.model,
-      last_test_latency_ms: result.latency_ms,
-      ...(result.ok ? { last_ok_at: testedAt } : {}),
-      updated_at: nowTs(),
-    },
-    { merge: true },
-  );
-}
-
-/** Register a provider key. The key is encrypted before it is written and is never returned. */
-export async function addStoredAccount(
-  d: Db,
-  input: { label: string; apiKey: string; addedBy: string; provider?: string; baseUrl?: string; model?: string },
-): Promise<{ doc_id: string; id: string }> {
+/** Encrypt before persistence; the encrypted value is never returned by admin APIs. */
+export async function addStoredAccount(d: Db, input: { label: string; apiKey: string; addedBy: string; provider?: string; baseUrl?: string; model?: string }): Promise<{ doc_id: string; id: string }> {
   const provider = providerInfo(input.provider ?? "groq");
   if (!provider) throw new RpcError("INVALID_PROVIDER", 400, "That provider type is not supported.");
   const key = validateProviderKey(provider.type, input.apiKey);
@@ -611,138 +557,124 @@ export async function addStoredAccount(
   const model = rawModel ? sanitizeGatewayModel(rawModel) : defaultGatewayModel(provider.type);
   if (rawModel && !model) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "The model ID must be between 1 and 220 characters with no spaces.");
   const id = accountIdForKey(key);
-  if (listAccounts().some((account) => account.id === id) || (await listStoredAccounts(d)).some((account) => account.id === id)) {
-    throw new RpcError("ACCOUNT_EXISTS", 409, "This key is already connected.");
-  }
-  const ref = await d.collection(COLLECTION).add({
-    provider: provider.type,
-    label: input.label.trim().slice(0, 60) || `${provider.label} account`,
-    base_url: baseUrl,
-    api_key_encrypted: encryptSecret(key),
-    key_hint: providerKeyHint(key),
-    account_id: id,
-    enabled: true,
-    ...(model ? { model } : {}),
-    main: false,
-    added_by: input.addedBy,
-    created_at: nowTs(),
-    updated_at: nowTs(),
-  });
+  if (listAccounts().some((account) => account.id === id) || (await listStoredAccounts(d)).some((account) => account.id === id)) throw new RpcError("ACCOUNT_EXISTS", 409, "This key is already connected.");
+  const docId = randomUUID();
+  const row: SupabaseProviderAccountRow = {
+      id: docId, account_id: id, provider: provider.type, label: input.label.trim().slice(0, 60) || `${provider.label} account`,
+      base_url: baseUrl, api_key_encrypted: encryptSecret(key), key_hint: providerKeyHint(key), enabled: true,
+      ...(model ? { model } : {}), main: false, added_by: input.addedBy, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  };
+  const rows = privateSupabaseConfigured()
+    ? await privateSupabase<SupabaseProviderAccountRow[]>("qorvyna_provider_accounts", {
+      method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify([row]),
+    })
+    : (await d.collection(COLLECTION).doc(docId).set(row), [row]);
   await ensureAccounts(d, true);
-  return { doc_id: ref.id, id };
+  return { doc_id: rows[0]?.id ?? docId, id };
 }
 
 export async function updateStoredAccount(d: Db, docId: string, patch: { label?: string; enabled?: boolean; model?: string }): Promise<void> {
-  const ref = d.collection(COLLECTION).doc(docId);
-  const snap = await ref.get();
-  if (!snap.exists || !snap.data()?.provider) throw new RpcError("NOT_FOUND", 404);
+  const rows = privateSupabaseConfigured()
+    ? await privateSupabase<SupabaseProviderAccountRow[]>(`qorvyna_provider_accounts?select=provider,model&id=eq.${encodeURIComponent(docId)}&limit=1`)
+    : await documentProviderRows(d).then((items) => items.filter((item) => item.id === docId));
+  const row = rows[0];
+  if (!row) throw new RpcError("NOT_FOUND", 404);
   let model: string | undefined;
   if (typeof patch.model === "string") {
-    model = patch.model.trim() ? sanitizeGatewayModel(patch.model) : defaultGatewayModel(String(snap.data()?.provider ?? ""));
+    model = patch.model.trim() ? sanitizeGatewayModel(patch.model) : defaultGatewayModel(String(row.provider ?? ""));
     if (!model) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "The model ID must be between 1 and 220 characters with no spaces.");
   }
-  await ref.set({
-    ...(typeof patch.label === "string" ? { label: patch.label.trim().slice(0, 60) || "Provider account" } : {}),
-    ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
-    ...(model !== undefined ? { model, main_model_doc_id: null } : {}),
-    updated_at: nowTs(),
-  }, { merge: true });
+  const update = {
+      ...(typeof patch.label === "string" ? { label: patch.label.trim().slice(0, 60) || "Provider account" } : {}),
+      ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
+      ...(model !== undefined ? { model, main_model_doc_id: null } : {}), updated_at: new Date().toISOString(),
+  };
+  if (!privateSupabaseConfigured()) await d.collection(COLLECTION).doc(docId).update(update);
+  else await privateSupabase(`qorvyna_provider_accounts?id=eq.${encodeURIComponent(docId)}`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({
+      ...update,
+    }),
+  });
   await ensureAccounts(d, true);
 }
 
-/**
- * Make one admin account the MAIN AI gateway (docId), or clear it (null).
- * Exactly one account can be main: every other account's flag is cleared.
- * Only providers listed in MAIN_GATEWAY_PROVIDERS (Arena AI) qualify.
- */
 export async function setMainGateway(d: Db, docId: string | null, selectedModel?: string, modelDocId?: string): Promise<void> {
   const initialModel = selectedModel === undefined ? undefined : sanitizeGatewayModel(selectedModel);
   if (selectedModel !== undefined && !initialModel) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
-  // A shared lock document serializes promotions, including those where the
-  // previous main changes while another transaction is starting.
-  await d.runTransaction(async (tx) => {
-    const lock = d.collection("provider_settings").doc("main_gateway");
-    await tx.get(lock);
-    const all = await tx.get(d.collection(COLLECTION));
-    const target = docId ? all.docs.find((doc) => doc.id === docId) : undefined;
-    const data = target?.data() as { provider?: string; model?: string; account_id?: string } | undefined;
-    if (docId && (!target || !data?.provider)) throw new RpcError("NOT_FOUND", 404);
-    if (data?.provider && !canBeMainGateway(data.provider)) throw new RpcError("INVALID_PROVIDER", 400, `${providerInfo(data.provider)?.label ?? "This provider"} cannot be the main AI gateway.`);
-    let model = initialModel;
-    let pickedModelDocId = modelDocId;
+  if (!privateSupabaseConfigured()) {
+    const rows = await documentProviderRows(d);
+    const target = docId ? rows.find((item) => item.id === docId) : null;
+    if (docId && !target) throw new RpcError("NOT_FOUND", 404);
+    if (target && !canBeMainGateway(String(target.provider))) throw new RpcError("INVALID_PROVIDER", 400);
+    for (const item of rows) {
+      const isMain = item.id === docId;
+      await d.collection(COLLECTION).doc(item.id).update({ main: isMain, ...(isMain && initialModel ? { model: initialModel } : {}) });
+    }
+    await ensureAccounts(d, true);
+    return;
+  }
+  if (docId) {
+    const rows = await privateSupabase<SupabaseProviderAccountRow[]>(`qorvyna_provider_accounts?select=id,account_id,provider,model&id=eq.${encodeURIComponent(docId)}&limit=1`);
+    const target = rows[0];
+    if (!target) throw new RpcError("NOT_FOUND", 404);
+    if (!canBeMainGateway(target.provider)) throw new RpcError("INVALID_PROVIDER", 400, `${providerInfo(target.provider)?.label ?? "This provider"} cannot be the main AI gateway.`);
     if (modelDocId) {
-      const selected = await tx.get(d.collection("provider_models").doc(modelDocId));
-      const item = selected.data();
-      if (!target || !selected.exists || item?.enabled === false || item?.account_id !== data?.account_id || typeof item?.model_id !== "string" || !sanitizeGatewayModel(item.model_id)) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
-      model = sanitizeGatewayModel(item.model_id);
+      const models = await privateSupabase<Array<{ id: string; account_id: string; model_id: string; enabled: boolean }>>(`qorvyna_provider_models?select=id,account_id,model_id,enabled&id=eq.${encodeURIComponent(modelDocId)}&limit=1`);
+      if (!models[0] || models[0].account_id !== target.account_id || models[0].enabled === false || !sanitizeGatewayModel(models[0].model_id)) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
     }
-    // The admin "Make main" button promotes the account without naming a
-    // model. Resolve one from what the account already has — its stored chat
-    // model first, then its registered models (the first enabled one, or the
-    // first at all) — so promoting never fails while a usable model exists.
-    if (target && model === undefined) {
-      const storedModel = sanitizeGatewayModel(data?.model);
-      if (storedModel) {
-        model = storedModel;
-      } else if (selectedModel === undefined) {
-        const registered = await tx.get(d.collection("provider_models").where("account_id", "==", String(data?.account_id ?? "")));
-        const usable = registered.docs.filter((doc) => {
-          const item = doc.data() as { enabled?: boolean; model_id?: string } | undefined;
-          return item?.enabled !== false && Boolean(sanitizeGatewayModel(item?.model_id));
-        });
-        const pick = usable[0] ?? null;
-        if (pick) {
-          model = sanitizeGatewayModel((pick.data() as { model_id?: string }).model_id);
-          pickedModelDocId = pick.id;
-        }
-      }
-    }
-    if (target && !model && !sanitizeGatewayModel(data?.model) && !defaultGatewayModel(data!.provider!)) {
-      throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Add a model for this provider account first (Models section), then make the account main.");
-    }
-    for (const doc of all.docs) {
-      if (doc.id === docId) tx.set(doc.ref, { main: true, enabled: true, ...(model ? { model } : {}), ...(pickedModelDocId ? { main_model_doc_id: pickedModelDocId } : selectedModel !== undefined ? { main_model_doc_id: null } : {}), updated_at: nowTs() }, { merge: true });
-      else if (doc.data().main === true) tx.set(doc.ref, { main: false, updated_at: nowTs() }, { merge: true });
-    }
-    tx.set(lock, { updated_at: nowTs() }, { merge: true });
-  });
+  }
+  try {
+    await privateSupabaseRpc("qorvyna_set_main_gateway", { p_doc_id: docId, p_model: initialModel ?? "", p_model_doc_id: modelDocId ?? null });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "";
+    if (code.includes("NOT_FOUND")) throw new RpcError("NOT_FOUND", 404);
+    if (code.includes("INVALID_PROVIDER_MODEL")) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
+    if (code.includes("INVALID_PROVIDER")) throw new RpcError("INVALID_PROVIDER", 400);
+    throw error;
+  }
   await ensureAccounts(d, true);
 }
 
 export async function removeStoredAccount(d: Db, docId: string): Promise<void> {
-  const ref = d.collection(COLLECTION).doc(docId);
-  const snap = await ref.get();
-  if (!snap.exists || !snap.data()?.provider) throw new RpcError("NOT_FOUND", 404);
-  await ref.delete();
+  if (!privateSupabaseConfigured()) {
+    const rows = await documentProviderRows(d);
+    if (!rows.some((item) => item.id === docId)) throw new RpcError("NOT_FOUND", 404);
+    await d.collection(COLLECTION).doc(docId).delete();
+    await ensureAccounts(d, true);
+    return;
+  }
+  const rows = await privateSupabase<Array<{ id: string }>>(`qorvyna_provider_accounts?select=id&id=eq.${encodeURIComponent(docId)}&limit=1`);
+  if (!rows[0]) throw new RpcError("NOT_FOUND", 404);
+  await privateSupabase(`qorvyna_provider_accounts?id=eq.${encodeURIComponent(docId)}`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
   await ensureAccounts(d, true);
 }
 
-/**
- * Decrypt a stored account's credential for server-side use only (the admin
- * "test" action). The key never leaves this server process.
- */
 export async function storedAccountCredentials(d: Db, docId: string): Promise<{ provider: ProviderType; baseUrl: string; key: string; model: string } | null> {
-  const ref = d.collection(COLLECTION).doc(docId);
-  const snap = await ref.get();
-  if (!snap.exists) return null;
-  const data = snap.data() as { provider?: string; base_url?: string; api_key_encrypted?: string } | undefined;
+  const rows = privateSupabaseConfigured()
+    ? await privateSupabase<SupabaseProviderAccountRow[]>(`qorvyna_provider_accounts?select=provider,base_url,api_key_encrypted,model&id=eq.${encodeURIComponent(docId)}&limit=1`)
+    : await documentProviderRows(d).then((items) => items.filter((item) => item.id === docId));
+  const data = rows[0];
   const provider = providerInfo(String(data?.provider ?? ""));
   if (!provider || !data?.api_key_encrypted) return null;
   const key = secret(decryptSecret(data.api_key_encrypted));
   if (!key) return null;
-  return { provider: provider.type, baseUrl: normalizeProviderBaseUrl(provider.type, String(data.base_url ?? "")) || provider.defaultBaseUrl, key, model: sanitizeGatewayModel((data as { model?: string }).model) || defaultGatewayModel(provider.type) };
+  return { provider: provider.type, baseUrl: normalizeProviderBaseUrl(provider.type, String(data.base_url ?? "")) || provider.defaultBaseUrl, key, model: sanitizeGatewayModel(data.model) || defaultGatewayModel(provider.type) };
 }
 
-/** Persist the current health picture so it survives a restart and is visible to admins. */
 export async function persistAccountStatus(d: Db): Promise<void> {
   const statuses = accountStatuses();
-  await Promise.all(statuses.map((status) => d.collection("provider_account_status").doc(status.id).set({ ...status, updated_at: nowTs() }, { merge: false }).catch(() => undefined)));
+  if (!statuses.length) return;
+  if (!privateSupabaseConfigured()) {
+    const batch = d.batch();
+    for (const status of statuses) batch.set(d.collection("provider_account_status").doc(status.id), { payload: status, updated_at: new Date().toISOString() }, { merge: true });
+    await batch.commit();
+    return;
+  }
+  await privateSupabase("qorvyna_provider_account_status?on_conflict=id", {
+    method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify(statuses.map((status) => ({ id: status.id, payload: status, updated_at: new Date().toISOString() }))),
+  }).catch(() => undefined);
 }
-
-// ---------------------------------------------------------------------------
-// Test hooks
-// ---------------------------------------------------------------------------
-
 export function resetAccountsForTests(options: { clock?: () => number; admin?: ProviderAccount[] } = {}): void {
   states.clear();
   sharedWindows.clear();

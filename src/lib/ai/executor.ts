@@ -62,7 +62,9 @@ type RequestOptions = Omit<AIProviderRequest, "model" | "messages"> & {
 export function providerLatencyBudget(provider: AIRouteTarget["provider"], env: Record<string, string | undefined> = process.env): number {
   const key = `QORVYNA_${provider.toUpperCase()}_LATENCY_BUDGET_MS`;
   const value = Number(env[key]);
-  return Number.isFinite(value) && value >= 1_000 && value <= 180_000 ? Math.floor(value) : provider === "Cloudflare" ? 20_000 : 60_000;
+  return Number.isFinite(value) && value >= 1_000 && value <= 180_000
+    ? Math.floor(value)
+    : provider === "Cloudflare" ? 20_000 : provider === "Ollama" ? 180_000 : 60_000;
 }
 const IDLE_TIMEOUT_MS = 60_000;
 const MAX_STREAM_MS = 240_000;
@@ -186,10 +188,17 @@ export function fitConfiguredContext(target: AIRouteTarget, request: RequestOpti
   const window = target.contextTokens;
   if (!window) return request;
   const text = request.messages.reduce((n, m) => n + m.content.length + JSON.stringify(m.tool_calls ?? "").length + 16, 0) + (request.tools ? JSON.stringify(request.tools).length : 0);
-  const inputEstimate = Math.ceil(text / 4);
-  const remaining = Math.floor(window - inputEstimate - 256);
+  // Ollama's chat template and code-heavy prompts tokenize much more densely
+  // than the usual 4 characters per token. Using that remote-model heuristic
+  // here let large Agent build prompts pass validation with an impossible
+  // input + output budget, which Ollama rejects as invalid_request.
+  const localOllama = target.provider === "Ollama";
+  const inputEstimate = Math.ceil(text / (localOllama ? 2.5 : 4));
+  const safetyReserve = localOllama ? 768 : 256;
+  const remaining = Math.floor(window - inputEstimate - safetyReserve);
   if (remaining < 128) throw new AIProviderError({ provider: target.provider, model: target.model, type: "invalid_request", code: "AI_CONTEXT_LIMIT", detail: `Request exceeds the selected model's ${window}-token context. Shorten the conversation or reduce project context and retry.` });
-  return { ...request, maxTokens: Math.max(1, Math.min(request.maxTokens ?? 1024, remaining, Math.floor(window * 0.5))) };
+  const outputShare = localOllama ? 0.45 : 0.5;
+  return { ...request, maxTokens: Math.max(1, Math.min(request.maxTokens ?? 1024, remaining, Math.floor(window * outputShare))) };
 }
 
 /** Completion used by Agent mode, builds and non-streaming chat. */

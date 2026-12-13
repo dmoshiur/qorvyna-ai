@@ -345,11 +345,20 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === "seed_starter_datasets") {
-      // Idempotent: only create a starter set that this user has not already
-      // created, so the Economics tab is usable on first open (review P1-5).
-      const existing = new Set((await storage.listDatasets()).map((d) => d.id));
+      // Starter datasets are private user data. Namespace stable ids by owner
+      // so one user's seed cannot block another user's copy or expose it.
+      const ownerKey = crypto.createHash("sha256").update(user.uid).digest("hex").slice(0, 16);
+      const starters = STARTER_DATASETS.map((starter) => ({
+        ...starter,
+        id: `starter_${ownerKey}_${starter.id.replace(/^starter_/, "")}`,
+      }));
+      const existing = new Set(
+        (await storage.listDatasets())
+          .filter((dataset) => dataset.createdBy === user.uid)
+          .map((dataset) => dataset.id),
+      );
       const created: EvaluationDataset[] = [];
-      for (const starter of STARTER_DATASETS) {
+      for (const starter of starters) {
         if (existing.has(starter.id)) continue;
         const dataset: EvaluationDataset = {
           id: starter.id,
@@ -367,7 +376,8 @@ export async function POST(req: NextRequest) {
         await storage.putDataset(dataset);
         created.push(dataset);
       }
-      return NextResponse.json({ ok: true, created, datasets: await storage.listDatasets() });
+      const datasets = (await storage.listDatasets()).filter((dataset) => dataset.createdBy === user.uid);
+      return NextResponse.json({ ok: true, created, datasets });
     }
 
     const dataset = await storage.getDataset(body.datasetId);
@@ -414,8 +424,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, run });
     }
 
-    // action === "run_live": execute against the real configured AI route.
-    const routes = (await resolvePool(db, user.uid)).targets.slice(0, 1);
+    // Compare the same cases against up to three enabled models. Run one
+    // selected target at a time so a provider fallback cannot mislabel results.
+    const routes = (await resolvePool(db, user.uid)).targets.slice(0, 3);
     if (!routes.length) {
       return NextResponse.json(
         {
@@ -426,116 +437,66 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const runId = `eval_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
-    const execId = `exec_${runId}`;
-    const startedAt = Date.now();
-    await agentOpsStart({
-      executionId: execId,
-      userId: user.uid,
-      mode: "evaluation",
-      modelPool: routes.map((r) => r.model),
-    });
-
-    const results = [];
-    let usedModel = routes[0].model;
-    for (const c of dataset.cases.slice(0, 20)) {
-      const caseStart = Date.now();
-      try {
-        const res = await completeWithModel(routes, {
-          messages: [{ role: "user", content: c.prompt }],
-          temperature: 0,
-          maxTokens: 1024,
-          requestId: `${runId}_${c.id}`,
-        });
-        usedModel = res.target.model;
-        const latencyMs = Math.max(1, Date.now() - caseStart);
-        const content = (res.response.content ?? "").trim();
-        const expected = c.expectedOutcome?.trim().toLowerCase();
-        const success = expected ? content.toLowerCase().includes(expected) : content.length > 0;
-        await agentOpsHandle({
-          type: "step.done",
-          executionId: execId,
-          agentId: engine.rootAgentId(execId),
-          stepId: `eval-${c.id}`,
-          status: success ? "done" : "failed",
-          model: res.target.model,
-          attempts: [{ model: res.target.model, label: res.target.provider, outcome: "ok", detail: "live_eval" }],
-          durationMs: latencyMs,
-          usage: res.response.usage,
-          detail: content.slice(0, 120),
-          finishedAt: Date.now(),
-        });
-        results.push(
-          buildResult({
-            caseId: c.id,
-            success,
-            latencyMs,
-            tokensIn: res.response.usage.promptTokens,
-            tokensOut: res.response.usage.completionTokens,
-            model: res.target.model,
+    const runs: EvaluationRun[] = [];
+    const executionIds: string[] = [];
+    for (const route of routes) {
+      const runId = `eval_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
+      const execId = `exec_${runId}`;
+      const startedAt = Date.now();
+      executionIds.push(execId);
+      await agentOpsStart({ executionId: execId, userId: user.uid, mode: "evaluation", modelPool: [route.model] });
+      const results = [];
+      for (const c of dataset.cases.slice(0, 20)) {
+        const caseStart = Date.now();
+        try {
+          const res = await completeWithModel([route], {
+            messages: [{ role: "user", content: c.prompt }],
+            temperature: 0,
+            maxTokens: 1024,
+            requestId: `${runId}_${c.id}`,
+          });
+          const latencyMs = Math.max(1, Date.now() - caseStart);
+          const content = (res.response.content ?? "").trim();
+          const expected = c.expectedOutcome?.trim().toLowerCase();
+          const success = expected ? content.toLowerCase().includes(expected) : content.length > 0;
+          await agentOpsHandle({
+            type: "step.done", executionId: execId, agentId: engine.rootAgentId(execId),
+            stepId: `eval-${c.id}`, status: success ? "done" : "failed", model: route.model,
+            attempts: [{ model: route.model, label: route.provider, outcome: "ok", detail: "live_eval" }],
+            durationMs: latencyMs, usage: res.response.usage, detail: content.slice(0, 120), finishedAt: Date.now(),
+          });
+          results.push(buildResult({
+            caseId: c.id, success, latencyMs,
+            tokensIn: res.response.usage.promptTokens, tokensOut: res.response.usage.completionTokens,
+            model: route.model,
             notes: expected ? (success ? "Matched expected outcome" : "Did not match expected substring") : "Non-empty response",
-          }),
-        );
-      } catch (err) {
-        const latencyMs = Math.max(1, Date.now() - caseStart);
-        const msg = err instanceof Error ? err.message.slice(0, 160) : "provider_error";
-        await agentOpsHandle({
-          type: "error",
-          executionId: execId,
-          agentId: engine.rootAgentId(execId),
-          stepId: `eval-${c.id}`,
-          kind: "EVAL_CASE_ERROR",
-          message: msg,
-          isRetryable: false,
-          at: Date.now(),
-        });
-        results.push(
-          buildResult({
-            caseId: c.id,
-            success: false,
-            latencyMs,
-            tokensIn: 0,
-            tokensOut: 0,
-            model: usedModel,
-            notes: msg,
-          }),
-        );
+          }));
+        } catch (err) {
+          const latencyMs = Math.max(1, Date.now() - caseStart);
+          const msg = err instanceof Error ? err.message.slice(0, 160) : "provider_error";
+          await agentOpsHandle({
+            type: "error", executionId: execId, agentId: engine.rootAgentId(execId),
+            stepId: `eval-${c.id}`, kind: "EVAL_CASE_ERROR", message: msg, isRetryable: false, at: Date.now(),
+          });
+          results.push(buildResult({ caseId: c.id, success: false, latencyMs, tokensIn: 0, tokensOut: 0, model: route.model, notes: msg }));
+        }
       }
+      const endedAt = Date.now();
+      await agentOpsHandle({
+        type: "execution.end", executionId: execId, status: "completed",
+        outcome: results.every((result) => result.success) ? "success" : "model_failure",
+        endedAt, totalDurationMs: Math.max(1, endedAt - startedAt),
+      });
+      const run: EvaluationRun = {
+        id: runId, datasetId: dataset.id, agentConfig: body.agentConfig, model: route.model,
+        startedAt, endedAt, status: "completed", results, summary: summarizeRun(results),
+      };
+      const roi = computeRoi({ run, baselineCostUsdPerTask: body.baselineCostUsdPerTask, valuePerSuccessUsd: body.valuePerSuccessUsd });
+      if (roi) { run.summary.roiUsd = roi.roiUsd; run.summary.roiBasis = roi.basis; }
+      await storage.putRun(run);
+      runs.push(run);
     }
-
-    const endedAt = Date.now();
-    await agentOpsHandle({
-      type: "execution.end",
-      executionId: execId,
-      status: "completed",
-      outcome: results.every((r) => r.success) ? "success" : "model_failure",
-      endedAt,
-      totalDurationMs: Math.max(1, endedAt - startedAt),
-    });
-
-    const summary = summarizeRun(results);
-    const run: EvaluationRun = {
-      id: runId,
-      datasetId: dataset.id,
-      agentConfig: body.agentConfig,
-      model: usedModel,
-      startedAt,
-      endedAt,
-      status: "completed",
-      results,
-      summary,
-    };
-    const roi = computeRoi({
-      run,
-      baselineCostUsdPerTask: body.baselineCostUsdPerTask,
-      valuePerSuccessUsd: body.valuePerSuccessUsd,
-    });
-    if (roi) {
-      run.summary.roiUsd = roi.roiUsd;
-      run.summary.roiBasis = roi.basis;
-    }
-    await storage.putRun(run);
-    return NextResponse.json({ ok: true, run, executionId: execId });
+    return NextResponse.json({ ok: true, run: runs[0], runs, executionIds });
   } catch (err) {
     if (err instanceof HttpError) {
       return NextResponse.json({ error: err.code, message: err.message }, { status: err.status });

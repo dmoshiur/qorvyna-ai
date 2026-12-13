@@ -1,155 +1,71 @@
-// Server-side session management: Firebase Auth session cookies.
-//
-// The browser signs in with the Firebase client SDK, POSTs the resulting
-// ID token to /api/auth/session, and the server exchanges it for a signed
-// httpOnly session cookie (`__session`, 5 days). Server components and API
-// routes verify that cookie with the Admin SDK — the same contract the old
-// Supabase cookie sessions provided, so SSR keeps working unchanged.
-//
-// Middleware (edge runtime, no Admin SDK) only performs a cheap, unverified
-// presence/expiry check for routing; every privileged read verifies the
-// signature server-side.
-
+// QORVYNA's self-hosted Supabase Auth session adapter. The historical module
+// path is kept temporarily so existing routes can migrate without weakening
+// their authorization checks.
 import "server-only";
 import { cookies, headers } from "next/headers";
 import type { NextRequest } from "next/server";
-import { adminAuth, adminConfigured } from "@/lib/firebase/admin";
+import { adminConfigured } from "@/lib/firebase/admin";
+import { getAuthUser } from "@/lib/server/supabase-auth";
 
 export const SESSION_COOKIE = "__session";
-export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 5; // 5 days (Firebase max: 2 weeks)
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+export type SessionUser = { uid: string; email: string | null; emailVerified: boolean; deviceId?: string; scopes?: string[] };
+type TokenClaims = { exp?: number; email_verified?: boolean; app_metadata?: { providers?: string[] }; user_metadata?: Record<string, unknown> };
 
-export type SessionUser = {
-  uid: string;
-  email: string | null;
-  emailVerified: boolean;
-  deviceId?: string;
-  scopes?: string[];
+export function requiresVerifiedEmail(claims: TokenClaims): boolean {
+  const providers = claims.app_metadata?.providers ?? [];
+  return providers.includes("email") && claims.email_verified !== true;
+}
+
+function decode(token: string): TokenClaims & Record<string, unknown> {
+  const part = token.split(".")[1];
+  if (!part) throw new Error("INVALID_SESSION");
+  return JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as TokenClaims & Record<string, unknown>;
+}
+
+export async function createSessionCookie(accessToken: string): Promise<string> {
+  const user = await getAuthUser(accessToken);
+  const claims = decode(accessToken);
+  if (requiresVerifiedEmail({ ...claims, app_metadata: user.app_metadata })) throw new Error("EMAIL_VERIFICATION_REQUIRED");
+  return accessToken;
+}
+
+export async function verifySession(token: string): Promise<SessionUser> {
+  const claims = decode(token);
+  if (typeof claims.exp === "number" && claims.exp * 1000 <= Date.now()) throw new Error("SESSION_EXPIRED");
+  const user = await getAuthUser(token);
+  if (requiresVerifiedEmail({ ...claims, app_metadata: user.app_metadata })) throw new Error("EMAIL_VERIFICATION_REQUIRED");
+  return { uid: user.id, email: user.email ?? null, emailVerified: Boolean(user.email_confirmed_at || user.confirmed_at) };
+}
+
+export const extractBearerToken = (header: string | null | undefined): string | null => {
+  const match = header?.trim().match(/^Bearer\s+(.+)$/i);
+  return match?.[1]?.trim() || null;
 };
+export async function verifyIdToken(token: string): Promise<SessionUser> { return verifySession(token); }
 
-type AuthTokenClaims = { email_verified?: boolean; firebase?: { sign_in_provider?: string } };
-
-export function requiresVerifiedEmail(claims: AuthTokenClaims): boolean {
-  return claims.firebase?.sign_in_provider === "password" && claims.email_verified !== true;
-}
-
-/** Exchange a fresh client ID token for a session cookie. Returns cookie options. */
-export async function createSessionCookie(idToken: string): Promise<string> {
-  return adminAuth().createSessionCookie(idToken, { expiresIn: SESSION_MAX_AGE_SECONDS * 1000 });
-}
-
-/** Verify the session cookie → Firebase decoded claims. Throws on invalid/expired. */
-export async function verifySession(cookieValue: string): Promise<SessionUser> {
-  const decoded = await adminAuth().verifySessionCookie(cookieValue, true);
-  if (requiresVerifiedEmail(decoded)) throw new Error("EMAIL_VERIFICATION_REQUIRED");
-  return {
-    uid: decoded.uid,
-    email: decoded.email ?? null,
-    emailVerified: decoded.email_verified ?? false,
-  };
-}
-
-/** Extract a Bearer token from an Authorization header value (pure, testable). */
-export function extractBearerToken(header: string | null | undefined): string | null {
-  if (!header) return null;
-  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  return match ? match[1].trim() : null;
-}
-
-/**
- * Verify a raw Firebase ID token (used by native mobile/desktop clients that
- * cannot hold httpOnly cookies). Server-verified exactly like the cookie path.
- */
-export async function verifyIdToken(idToken: string): Promise<SessionUser> {
-  const decoded = await adminAuth().verifyIdToken(idToken, true);
-  if (requiresVerifiedEmail(decoded)) throw new Error("EMAIL_VERIFICATION_REQUIRED");
-  return { uid: decoded.uid, email: decoded.email ?? null, emailVerified: decoded.email_verified ?? false };
-}
-
-function extractCookieFromHeader(cookieHeader: string | null | undefined, name: string): string | null {
-  if (!cookieHeader) return null;
-  for (const part of cookieHeader.split(";")) {
-    const eq = part.indexOf("=");
-    if (eq <= 0) continue;
-    if (part.slice(0, eq).trim() === name) {
-      const raw = part.slice(eq + 1).trim();
-      if (!raw) return null;
-      try {
-        return decodeURIComponent(raw);
-      } catch {
-        return raw;
-      }
-    }
+function extractCookie(header: string | null, name: string): string | null {
+  for (const part of (header ?? "").split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key !== name) continue;
+    try { return decodeURIComponent(rest.join("=")); } catch { return rest.join("="); }
   }
   return null;
 }
 
-/** Current signed-in user for server components and route handlers, or null. */
 export async function getSessionUser(request?: Request): Promise<SessionUser | null> {
   if (!adminConfigured()) return null;
-  // Native apps (Android/Windows/Wear) authenticate with a Firebase ID token
-  // in the Authorization header; browsers use the httpOnly session cookie.
-  let authorization: string | null = null;
-  if (request) {
-    authorization = request.headers.get("authorization");
-  } else {
-    try {
-      const hdrs = await headers();
-      authorization = hdrs.get("authorization");
-    } catch {
-      authorization = null;
-    }
-  }
-  if (authorization !== null) {
-    const bearer = extractBearerToken(authorization);
-    if (!bearer) return null;
-    try {
-      return await verifyIdToken(bearer);
-    } catch {
-      // Explicit invalid credentials must never fall back to another identity.
-      return null;
-    }
-  }
-
-  let value: string | undefined;
-  if (request) {
-    const nextReq = request as Partial<NextRequest>;
-    if (nextReq.cookies && typeof nextReq.cookies.get === "function") {
-      value = nextReq.cookies.get(SESSION_COOKIE)?.value;
-    } else {
-      value = extractCookieFromHeader(request.headers.get("cookie"), SESSION_COOKIE) ?? undefined;
-    }
-  }
-  if (!value) {
-    try {
-      const store = await cookies();
-      value = store.get(SESSION_COOKIE)?.value;
-    } catch {
-      return null;
-    }
-  }
-  if (!value) return null;
-  try {
-    return await verifySession(value);
-  } catch {
-    return null;
-  }
+  const authorization = request?.headers.get("authorization") ?? (await headers()).get("authorization");
+  const token = authorization !== null ? extractBearerToken(authorization) : request
+    ? ((request as Partial<NextRequest>).cookies?.get?.(SESSION_COOKIE)?.value ?? extractCookie(request.headers.get("cookie"), SESSION_COOKIE))
+    : (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  try { return await verifySession(token); } catch { return null; }
 }
 
-/** Cookie write options shared by the mint and refresh endpoints. */
 export function sessionCookieOptions(req?: NextRequest) {
   const forwarded = req?.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-  const urlHttps = req?.nextUrl.protocol === "https:";
   const host = (req?.headers.get("host") ?? req?.nextUrl.hostname ?? "").toLowerCase().replace(/:\d+$/, "");
-  const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0" || host === "[::1]";
-  const secure =
-    forwarded === "https" ||
-    urlHttps ||
-    (process.env.NODE_ENV === "production" && forwarded !== "http" && !isLoopback);
-  return {
-    httpOnly: true,
-    secure,
-    sameSite: "lax" as const,
-    path: "/",
-    maxAge: SESSION_MAX_AGE_SECONDS,
-  };
+  const secure = forwarded === "https" || req?.nextUrl.protocol === "https:" || (process.env.NODE_ENV === "production" && forwarded !== "http" && host !== "localhost" && host !== "127.0.0.1");
+  return { httpOnly: true, secure, sameSite: "lax" as const, path: "/", maxAge: SESSION_MAX_AGE_SECONDS };
 }

@@ -85,7 +85,7 @@ function rawEncryptionSecret(): string {
     process.env.PROVIDER_SECRET_KEY ||
     env.github?.tokenEncryptionKey ||
     process.env.GITHUB_TOKEN_ENCRYPTION_KEY ||
-    process.env.FIREBASE_PRIVATE_KEY ||
+    process.env.QORVYNA_SUPABASE_SERVICE_ROLE_KEY ||
     ""
   ).trim();
 }

@@ -19,6 +19,7 @@ export type ApiFailureKind =
   | "invalid-request"
   | "vision-unsupported" // the model cannot read images
   | "voice-audio" // the recording and its transcript no longer match
+  | "local-music" // the on-device music generation service is stopped or unconfigured
   | "storage" // QORVYNA backend (Firestore) unavailable — NOT an AI problem
   | "server";
 
@@ -106,6 +107,11 @@ const FAILURE_COPY: Record<ApiFailureKind, { title: string; detail: string; retr
       "The recording and its transcript no longer match, so QORVYNA did not send it. Say it again, or type what you said — nothing was discarded.",
     retryable: true,
   },
+  "local-music": {
+    title: "Local music service is not ready",
+    detail: "Start QORVYNA's local ACE-Step music service on this PC, then retry. Song generation uses the CPU and may take a few minutes.",
+    retryable: true,
+  },
   "vision-unsupported": {
     title: "Images are not supported",
     detail: "QORVYNA's models are text models and cannot read images. Remove the image and describe it, or paste the text it contains.",
@@ -155,6 +161,10 @@ const CODE_TO_KIND: Record<string, ApiFailureKind> = {
   AUDIO_TYPE_UNSUPPORTED: "voice-audio",
   AUDIO_CONTENT_INVALID: "voice-audio",
   NO_SPEECH_DETECTED: "voice-audio",
+  MUSIC_SERVICE_OFFLINE: "local-music",
+  MUSIC_SERVICE_NOT_CONFIGURED: "local-music",
+  MUSIC_SERVICE_CONFIG_INVALID: "local-music",
+  MUSIC_GENERATION_TIMEOUT: "timeout",
 };
 
 function kindFromStatus(status: number): ApiFailureKind {

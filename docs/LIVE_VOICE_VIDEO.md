@@ -71,6 +71,31 @@ end-event timeout. Whisper transcription uses transcription endpoints (not Engli
 translation); it already preserves the original language and has regression tests
 for multilingual input. Live offers an alternative end-to-end voice path.
 
+## Local hands-free conversation
+
+The local voice conversation auto-sends an utterance after 750 ms of detected
+silence. It uses local Whisper for transcription, the loopback Ollama voice model
+for a concise answer, and local Piper for speech when those services are healthy.
+The assistant prompt identifies the assistant as QORVYNA, direct identity
+questions use a deterministic product-name answer, and leading model/provider
+self-introductions are filtered from generated replies. It follows the detected
+or explicitly selected language and asks for short spoken answers. Starting
+local voice sends a fixed, audio-free warm-up request in parallel with
+microphone capture, and keeps the model resident for 30 minutes after use so
+the first spoken answer can avoid cold-load delay when warm-up completes in
+time. To reduce repeated inference work,
+the reply endpoint uses only the last six messages, caps each message at 1,600
+characters, and requests at most 120 generated tokens with a 2,048-token context.
+These bounds are latency optimizations, not a measured latency guarantee; actual
+speed depends on the PC's model runtime and audio services.
+
+Read-aloud removes emoji pictographs and Markdown before sending text to browser
+speech or the authenticated speech endpoint, so emoji accessibility names are
+not intentionally spoken. Gemini Live also receives an instruction to speak
+text meaning rather than emoji names. A provider model may still misbehave, so
+verify voice identity, language, emoji handling, and end-to-end latency on the
+deployed model and target device before presenting them as production-accepted.
+
 ## Acceptance / limits of local verification
 
 Automated tests mock provider/media boundaries. They verify wake lifecycle under

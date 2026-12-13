@@ -33,7 +33,7 @@ export function QorvynaMark({ className, compact = false, title }: { className?:
 
   if (compact) {
     return (
-      <svg viewBox="0 0 512 512" className={cn("brand-mark", className)} focusable="false" {...label}>
+      <svg width="24" height="24" viewBox="0 0 512 512" className={cn("brand-mark", className)} focusable="false" {...label}>
         <defs>
           <linearGradient id={`${id}r`} gradientUnits="userSpaceOnUse" x1="330" y1="92" x2="110" y2="470">
             <stop offset="0" stopColor={palette.cyan} />
@@ -68,7 +68,7 @@ export function QorvynaMark({ className, compact = false, title }: { className?:
   return (
     // The drawing sits in a 512 box with air around it; this viewBox trims that
     // air so the mark fills the square it is given.
-    <svg viewBox="16 30 468 468" className={cn("brand-mark", className)} focusable="false" {...label}>
+    <svg width="24" height="24" viewBox="16 30 468 468" className={cn("brand-mark", className)} focusable="false" {...label}>
       <defs>
         <linearGradient id={`${id}r`} gradientUnits="userSpaceOnUse" x1="318" y1="108" x2="150" y2="420">
           <stop offset="0" stopColor={palette.cyan} />

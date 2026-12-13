@@ -8,7 +8,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { applyActionCode, reload } from "firebase/auth";
+import { applyActionCode, reload } from "@/lib/auth/supabase-client";
 import { fbAuth, firebaseBrowserConfigured, waitForAuthUser } from "@/lib/firebase/client";
 import { mintSessionCookie } from "@/lib/client/api";
 import { AuthShell, AuthUnavailable } from "@/components/auth/login-screen";
@@ -27,18 +27,18 @@ function VerifyInner() {
       return;
     }
     const next = params.get("next") ?? "/chat";
-    const mode = params.get("mode");
-    const oobCode = params.get("oobCode");
+    const tokenHash = params.get("token_hash");
+    const otpType = params.get("type");
     const auth = fbAuth();
 
     async function verify() {
       try {
-        if (mode === "verifyEmail" && oobCode) {
-          await applyActionCode(auth, oobCode);
-          if (auth.currentUser) await reload(auth.currentUser).catch(() => {});
-        } else if (mode === "resetPassword" && oobCode) {
-          window.location.replace(`/reset-password?mode=resetPassword&oobCode=${encodeURIComponent(oobCode)}`);
+        if (tokenHash && otpType === "recovery") {
+          window.location.replace(`/reset-password?type=recovery&token_hash=${encodeURIComponent(tokenHash)}`);
           return;
+        } else if (tokenHash && (otpType === "signup" || otpType === "email" || otpType === "email_change")) {
+          await applyActionCode(auth, tokenHash, otpType);
+          if (auth.currentUser) await reload(auth.currentUser).catch(() => {});
         } else {
           const user = await waitForAuthUser(4000);
           if (!user) {

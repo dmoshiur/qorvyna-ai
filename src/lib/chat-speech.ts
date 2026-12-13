@@ -18,14 +18,42 @@ export function speechTextFromMarkdown(md: string): string {
     .replace(/(\*|_)(.*?)\1/g, "$2")
     .replace(/~~(.*?)~~/g, "$1")
     .replace(/\|/g, " ")
+    // Do not let Web Speech pronounce pictographs as their platform-specific
+    // accessibility names (for example, “smiling face with …”).
+    .replace(/(?:\p{Extended_Pictographic}|\p{Emoji_Presentation})(?:\uFE0F|\p{Emoji_Modifier}|\u200D(?:\p{Extended_Pictographic}|\p{Emoji_Presentation}))*|\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3/gu, " ")
+    .replace(/[\uFE0E\uFE0F\u200D\u{E0020}-\u{E007F}]/gu, "")
     .replace(/\n{2,}/g, ". ")
     .replace(/\n/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
 }
 
 export function preferredSpeechLang(text: string, uiLocale = "en"): string {
   if (/[\u0980-\u09FF]/.test(text)) return "bn-BD";
+  if (/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text)) return "ar";
+  if (/[\u0900-\u097F]/.test(text)) return "hi-IN";
+  if (/[\u0A00-\u0A7F]/.test(text)) return "pa-IN";
+  if (/[\u0B80-\u0BFF]/.test(text)) return "ta-IN";
+  if (/[\u0C00-\u0C7F]/.test(text)) return "te-IN";
+  if (/[\u0C80-\u0CFF]/.test(text)) return "kn-IN";
+  if (/[\u0D00-\u0D7F]/.test(text)) return "ml-IN";
+  if (/[\u0E00-\u0E7F]/.test(text)) return "th-TH";
+  if (/[\u0E80-\u0EFF]/.test(text)) return "lo-LA";
+  if (/[\u1000-\u109F]/.test(text)) return "my-MM";
+  if (/[\u3040-\u30FF]/.test(text)) return "ja-JP";
+  if (/[\uAC00-\uD7AF]/.test(text)) return "ko-KR";
+  if (/[\u4E00-\u9FFF]/.test(text)) return "zh-CN";
+  if (/[\u0400-\u052F]/.test(text)) return "ru-RU";
+  if (/[\u0590-\u05FF]/.test(text)) return "he-IL";
+  const latin = text.toLocaleLowerCase();
+  if (/[ãõ]/.test(latin) || /\b(?:você|vocês|obrigado|obrigada|não|isso|estou|também)\b/.test(latin)) return "pt-BR";
+  if (/[áéíóúñ¿¡]/.test(latin) || /\b(?:el|ella|ellos|ellas|usted|ustedes|pero|porque|gracias|hola|está|también)\b/.test(latin)) return "es-ES";
+  if (/[àâçéèêëîïôûùüÿœ]/.test(latin) || /\b(?:bonjour|merci|avec|pour|vous|nous|mais|dans|est|une|des|les|je|suis|pas)\b/.test(latin)) return "fr-FR";
+  if (/[äöüß]/.test(latin) || /\b(?:und|der|die|das|nicht|ist|ich|sie|wir|mit|für|danke)\b/.test(latin)) return "de-DE";
+  if (/\b(?:ciao|grazie|buongiorno|perché|sono|questo|questa|della|nella|anche|non)\b/.test(latin)) return "it-IT";
+  if (/\b(?:yang|dan|untuk|dengan|tidak|saya|kami|anda|terima kasih|selamat)\b/.test(latin)) return "id-ID";
+  if (/\b(?:the|and|is|are|with|from|this|that|you|your|please|what|how|we|can|will|have|for|of|to|not|because)\b/.test(latin)) return "en-US";
   if (uiLocale === "bn") return "bn-BD";
   return uiLocale === "en" ? "en-US" : uiLocale;
 }

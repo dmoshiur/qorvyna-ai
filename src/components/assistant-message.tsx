@@ -14,7 +14,7 @@
 
 import { memo, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Maximize2, MonitorPlay, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Maximize2, MonitorPlay, Music2, RotateCcw, X } from "lucide-react";
 import { Markdown } from "@/components/markdown";
 import { ResponseActions, type ChatAction } from "@/components/response-actions";
 import { ArtifactCard, ExportFormatRow, FormatChoice } from "@/components/artifact-panel";
@@ -28,6 +28,7 @@ import { isArtifactVisible, type ArtifactState, type ExecutionState } from "@/li
 import type { ContentSignals, ExportFormat, IntentResult, ResponseKind } from "@/lib/ai/intent";
 import { replyVersions, type ChatMessage } from "@/lib/chat-messages";
 import { unbackedActionClaim } from "@/lib/ai/execution-policy";
+import { redactLocalRuntimeDetails } from "@/lib/deploy/format";
 
 export type AssistantMessageProps = {
   message: ChatMessage;
@@ -100,7 +101,7 @@ export const AssistantMessage = memo(function AssistantMessage(props: AssistantM
   useEffect(() => { setPicked(null); }, [total, message.content]);
   const shown = picked === null ? total - 1 : Math.max(0, Math.min(total - 1, picked));
   const viewingEarlier = shown < total - 1;
-  const text = viewingEarlier ? versions[shown].content : message.content;
+  const text = redactLocalRuntimeDetails(viewingEarlier ? versions[shown].content : message.content);
 
   const files = message.metadata?.artifacts ?? [];
   const showArtifact = isArtifactVisible(artifact);
@@ -109,7 +110,7 @@ export const AssistantMessage = memo(function AssistantMessage(props: AssistantM
   // what it is: text. (Never shown for a reply that has a run, files, a
   // deployment or a generated image behind it.)
   const meta = message.metadata;
-  const backed = Boolean(meta?.build || meta?.deployment || meta?.project_id || meta?.image_data_url || files.length || liveBuildRun);
+  const backed = Boolean(meta?.build || meta?.deployment || meta?.project_id || meta?.image_data_url || meta?.music_asset_id || files.length || liveBuildRun);
   const textOnlyClaim = useMemo(() => (backed || streaming && isLatest ? null : unbackedActionClaim(text)), [backed, isLatest, streaming, text]);
   // A format choice is offered only for an ambiguous document request that has
   // not already produced an artifact.
@@ -166,6 +167,27 @@ export const AssistantMessage = memo(function AssistantMessage(props: AssistantM
               <img src={message.metadata.image_data_url} alt="Generated image, full screen" className="max-h-full max-w-full object-contain" onClick={(event) => event.stopPropagation()} />
             </div>, document.body,
           ) : null}
+        </figure>
+      ) : null}
+
+      {message.metadata?.music_asset_id ? (
+        <figure className="mt-3 max-w-2xl overflow-hidden rounded-xl border border-border bg-surface">
+          <figcaption className="flex items-center justify-between gap-3 border-b border-border bg-surface-2 px-3 py-2">
+            <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink"><Music2 size={16} className="text-accent" aria-hidden="true" /> Generated music</span>
+            <span className="text-[11px] text-ink-3">ACE-Step 1.5 · local</span>
+          </figcaption>
+          <div className="grid gap-2 p-3">
+            <audio controls preload="none" className="w-full" src={`/api/chat/media/${encodeURIComponent(message.metadata.music_asset_id)}`}>
+              Your browser does not support audio playback.
+            </audio>
+            <a
+              href={`/api/chat/media/${encodeURIComponent(message.metadata.music_asset_id)}`}
+              download={message.metadata.music_filename ?? "qorvyna-song.mp3"}
+              className="inline-flex min-h-9 w-fit items-center gap-2 rounded-lg border border-border px-3 text-xs font-medium text-ink-2 hover:bg-surface-2"
+            >
+              <Download size={14} aria-hidden="true" /> Download song
+            </a>
+          </div>
         </figure>
       ) : null}
 

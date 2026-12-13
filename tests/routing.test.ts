@@ -24,6 +24,7 @@ describe("isPublic", () => {
     expect(isPublic("/")).toBe(true);
     expect(isPublic("/login")).toBe(true);
     expect(isPublic("/register")).toBe(true);
+    expect(isPublic("/auth/callback?code=pkce-code")).toBe(true);
     expect(isPublic("/forgot-password")).toBe(true);
     expect(isPublic("/reset-password")).toBe(true);
     expect(isPublic("/docs/introduction")).toBe(true);

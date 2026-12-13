@@ -91,35 +91,11 @@ export function MirrorAndLockBanner() {
   async function startScreenShare(sessionId: string) {
     if (sharing) return;
     try {
-      // On Tauri desktop, attempt native screen capture command first if exposed.
-      if (isTauriApp()) {
-        const invoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<string> } }).__TAURI_INTERNALS__?.invoke;
-        if (typeof invoke === "function") {
-          try {
-            const dataUrl = await invoke("matrix_capture_screen");
-            if (typeof dataUrl === "string" && dataUrl.startsWith("data:image/")) {
-              await rpc("family_mirror_frame_upload", { session_id: sessionId, image_data_url: dataUrl });
-              setSharing(true);
-              frameTimerRef.current = window.setInterval(async () => {
-                try {
-                  const frame = await invoke("matrix_capture_screen");
-                  if (typeof frame === "string" && frame.startsWith("data:image/")) {
-                    await rpc("family_mirror_frame_upload", { session_id: sessionId, image_data_url: frame });
-                  }
-                } catch {
-                  stopLocalCapture();
-                }
-              }, 4_500);
-              return;
-            }
-          } catch {
-            // Fall through to standard Web DisplayMedia.
-          }
-        }
-      }
-
       if (!navigator.mediaDevices?.getDisplayMedia) {
-        toast("Screen capture is not supported in this browser.");
+        const isAndroidApp = isTauriApp() && /Android/i.test(navigator.userAgent);
+        toast(isAndroidApp
+          ? "Android screen mirroring needs the native screen-capture permission bridge, which is not available in this app build yet."
+          : "Screen sharing is not supported in this browser. Open QORVYNA in a desktop browser and allow screen sharing.");
         return;
       }
       const stream = await navigator.mediaDevices.getDisplayMedia({

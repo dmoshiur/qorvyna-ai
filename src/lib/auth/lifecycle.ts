@@ -28,7 +28,7 @@
 //   • Diagnostics name each stage without ever carrying tokens or credentials.
 // =============================================================================
 
-import { browserLocalPersistence, onAuthStateChanged, setPersistence } from "firebase/auth";
+import { browserLocalPersistence, onAuthStateChanged, setPersistence } from "@/lib/auth/supabase-client";
 import { fbAuth, firebaseBrowserConfigured } from "@/lib/firebase/client";
 import type { SessionProfileSummary } from "@/lib/client/api";
 import { completeAuthenticatedSession } from "@/lib/auth/oauth";
@@ -315,7 +315,7 @@ async function runLifecycle(): Promise<AuthLifecycleState> {
   if (!firebaseBrowserConfigured) {
     return fail(
       "auth-init",
-      "QORVYNA is not connected to its backend services yet, so authentication is unavailable. The administrator must set the NEXT_PUBLIC_FIREBASE_* variables and redeploy.",
+      "QORVYNA is not connected to its backend services yet, so authentication is unavailable. The administrator must set the NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY variables and redeploy.",
     );
   }
 
@@ -380,7 +380,7 @@ async function runLifecycle(): Promise<AuthLifecycleState> {
     return state;
   }
 
-  // 3. Backend session + profile loading. With a Firebase user we verify the
+  // 3. Backend session + profile loading. With a Supabase Auth user we verify the
   //    cookie independently first and mint only when missing/invalid.
   if (effectiveUser) {
     logAuthDiagnostic({

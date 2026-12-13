@@ -7,34 +7,75 @@
 
 import type { AIMessage } from "@/lib/ai/groq";
 
-/** Conservative token estimate (≈4 characters per token for English/code). */
+/**
+ * Conservative, provider-independent token estimate for budget selection.
+ * This is not an exact tokenizer: Latin prose, Bengali/Indic text and code
+ * have different token densities, so count them separately and round up.
+ */
 export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
+  let estimate = 0;
+  const chunks = text.match(/[\p{Script=Bengali}\p{Script=Devanagari}\p{Script=Thai}\p{Script=Myanmar}]+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]+/gu) ?? [];
+  for (const chunk of chunks) {
+    if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+$/u.test(chunk)) {
+      estimate += Array.from(chunk).length;
+    } else if (/^[\p{Script=Bengali}\p{Script=Devanagari}\p{Script=Thai}\p{Script=Myanmar}]+$/u.test(chunk)) {
+      estimate += Math.ceil(Array.from(chunk).length / 2);
+    } else if (/^[\p{L}\p{N}_]+$/u.test(chunk)) {
+      estimate += Math.max(1, Math.ceil(Array.from(chunk).length / 4));
+    } else {
+      estimate += Math.ceil(Array.from(chunk).length / 2);
+    }
+  }
+  return estimate;
 }
 export function estimateMessages(messages: readonly AIMessage[]): number {
   return messages.reduce((sum, message) => sum + estimateTokens(message.content) + 4, 0);
 }
 
 function clip(text: string, maxTokens: number): string {
-  const max = Math.max(0, maxTokens) * 4;
-  if (text.length <= max) return text;
-  const head = Math.floor(max * 0.7);
-  const tail = Math.max(0, max - head - 40);
-  return `${text.slice(0, head)}\n…[${text.length - head - tail} characters omitted]…\n${tail ? text.slice(-tail) : ""}`;
+  const points = Array.from(text);
+  if (estimateTokens(text) <= maxTokens) return text;
+  const marker = "\n…[content omitted to fit model context]…\n";
+  const contentBudget = Math.max(0, maxTokens - estimateTokens(marker));
+  let headTokens = Math.floor(contentBudget * 0.7);
+  let tailTokens = contentBudget - headTokens;
+  const take = (start: number, end: number, budget: number, fromEnd = false) => {
+    let low = 0;
+    let high = end - start;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      const part = fromEnd ? points.slice(end - middle, end).join("") : points.slice(start, start + middle).join("");
+      if (estimateTokens(part) <= budget) low = middle;
+      else high = middle - 1;
+    }
+    return fromEnd ? points.slice(end - low, end).join("") : points.slice(start, start + low).join("");
+  };
+  let head = take(0, points.length, headTokens);
+  let tail = take(0, points.length, tailTokens, true);
+  while (estimateTokens(`${head}${marker}${tail}`) > maxTokens && (head || tail)) {
+    if (tailTokens >= headTokens && tail) tailTokens = Math.max(0, tailTokens - 1);
+    else if (head) headTokens = Math.max(0, headTokens - 1);
+    head = take(0, points.length, headTokens);
+    tail = take(0, points.length, tailTokens, true);
+  }
+  return `${head}${marker}${tail}`;
 }
 
 /** One line per older turn: who said it and how it began. No model call. */
 export function digestTurns(turns: readonly AIMessage[], maxTokens: number): string {
   const lines: string[] = [];
-  let budget = maxTokens * 4;
+  let budget = Math.max(0, maxTokens);
   for (const turn of turns) {
     const line = `- ${turn.role === "assistant" ? "Assistant" : "User"}: ${turn.content.replace(/\s+/g, " ").trim().slice(0, 220)}`;
-    if (line.length > budget) break;
+    const cost = estimateTokens(line) + 1;
+    if (cost > budget) break;
     lines.push(line);
-    budget -= line.length + 1;
+    budget -= cost;
   }
   const dropped = turns.length - lines.length;
-  return lines.join("\n") + (dropped > 0 ? `\n- (${dropped} earlier message${dropped === 1 ? "" : "s"} not shown)` : "");
+  const digest = lines.join("\n");
+  const omission = dropped > 0 ? `\n- (${dropped} earlier message${dropped === 1 ? "" : "s"} not shown)` : "";
+  return omission && estimateTokens(`${digest}${omission}`) <= maxTokens ? `${digest}${omission}` : digest;
 }
 
 export type SelectedContext = { messages: AIMessage[]; tokens: number; omittedTurns: number; digested: number };

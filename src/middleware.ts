@@ -24,7 +24,7 @@ type JwtPayload = {
   role?: string;
   admin?: boolean;
   email_verified?: boolean;
-  firebase?: { sign_in_provider?: string };
+  app_metadata?: { providers?: string[] };
 };
 
 /** Cheap UTF-8-safe base64url decode of the JWT payload — NO signature verification. */
@@ -48,6 +48,9 @@ function decodePayload(jwt: string): JwtPayload | null {
 function bounce(request: NextRequest, pathname: string, search?: Record<string, string>): NextResponse {
   // The local tunnel can reach this app with a loopback Host header even when
   // the visitor used the public domain. Never leak localhost into public links.
+  // internalLocation() collapses "//host/…" so the path part can never smuggle
+  // in another origin; new URL(path, request.nextUrl) then pins the redirect
+  // to the host/protocol the visitor is already on.
   const host = request.nextUrl.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   const loopback = host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".localhost");
   let origin = request.nextUrl.origin;
@@ -60,12 +63,83 @@ function bounce(request: NextRequest, pathname: string, search?: Record<string, 
   return NextResponse.redirect(new URL(internalLocation(pathname, search), origin), 307);
 }
 
+/** Resolve rewrites against Next's local origin. The browser-facing request can
+ * be HTTPS while cloudflared connects to this PC over HTTP; reusing that public
+ * scheme makes Next try to proxy HTTPS into its own plain-HTTP listener. */
+function localRewrite(request: NextRequest, pathname: string): NextResponse {
+  const destination = new URL(`${pathname}${request.nextUrl.search}`, `http://${request.nextUrl.host}`);
+  return NextResponse.rewrite(destination);
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const projectDomain = (process.env.QORVYNA_PROJECTS_DOMAIN?.trim() || "thamjj13.top").toLowerCase();
+  const normalizeHost = (value: string | null | undefined) =>
+    (value ?? "").split(",")[0].trim().split(":")[0].toLowerCase().replace(/\.$/, "");
+  const forwardedHost = normalizeHost(request.headers.get("x-forwarded-host"));
+  const hostHeader = normalizeHost(request.headers.get("host"));
+  const isLocalHost = (value: string) =>
+    !value || value === "localhost" || value === "127.0.0.1" || value === "::1" || value.endsWith(".localhost");
+  // Next's Node adapter can replace `Host` with its local listener address,
+  // while a proxy may also supply the visitor host in x-forwarded-host. Prefer
+  // whichever candidate is an actual public hostname, explicitly favoring our
+  // wildcard project suffix so a proxy's platform host cannot swallow it.
+  const host = [forwardedHost, hostHeader, normalizeHost(request.nextUrl.hostname)]
+    .find((candidate) => candidate.endsWith(`.${projectDomain}`))
+    ?? [forwardedHost, hostHeader, normalizeHost(request.nextUrl.hostname)].find((candidate) => !isLocalHost(candidate))
+    ?? "localhost";
+  // Record public document visits in the local, loopback-only desktop monitor.
+  // It stores a salted daily hash, never the visitor's raw IP address.
+  if (request.method === "GET" && !isLocalHost(host) && !pathname.startsWith("/api/") && pathname !== "/api" && !pathname.startsWith("/_next/") && !/\.[a-z0-9]{1,10}$/i.test(pathname)) {
+    const ip = request.headers.get("cf-connecting-ip") ?? request.headers.get("x-forwarded-for") ?? "";
+    // Wait only for this loopback write so the Edge request is not discarded
+    // when the middleware isolate returns; the local collector answers 204.
+    try {
+      await fetch("http://127.0.0.1:47841/visit", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ host, path: pathname, ip: ip.split(",")[0].trim() }),
+        cache: "no-store",
+      });
+    } catch { /* Visitor counts are optional if the local monitor is restarting. */ }
+  }
+  const reservedProjectHosts = new Set(["www", "api", "admin", "mail", "llm", "stg", "status", "static", "assets", "docs"]);
+  // Public project hostnames share the same Next.js/Cloudflare Tunnel origin.
+  // Rewrite before app authentication so published sites stay public while the
+  // QORVYNA dashboard itself continues to require a valid session.
+  if (host.endsWith(`.${projectDomain}`)) {
+    const label = host.slice(0, -(projectDomain.length + 1));
+    if (/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])?$/.test(label) && !reservedProjectHosts.has(label)) {
+      if (pathname === `/s/${label}` || pathname.startsWith(`/s/${label}/`)) return NextResponse.next();
+      return localRewrite(request, `/s/${label}${pathname === "/" ? "/" : pathname}`);
+    }
+  }
+  const platformHosts = new Set<string>(["localhost", "127.0.0.1", projectDomain]);
+  for (const label of ["www", "api", "admin", "mail", "llm", "stg", "status", "static", "assets", "docs"]) platformHosts.add(`${label}.${projectDomain}`);
+  for (const value of [process.env.NEXT_PUBLIC_APP_URL, ...(process.env.QORVYNA_ALLOWED_ORIGINS ?? "").split(",")]) {
+    if (!value) continue;
+    try { platformHosts.add(new URL(value.trim()).hostname.toLowerCase()); } catch { /* ignore invalid host config */ }
+  }
+  if (platformHosts.has(host) && (pathname.startsWith("/_next/") || /\.(?:svg|png|jpe?g|gif|webp|ico|webmanifest|json|txt|xml|html|woff2?)$/i.test(pathname))) {
+    return NextResponse.next();
+  }
+  if (!platformHosts.has(host) && !host.endsWith(".localhost") && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    const internalDomainPath = `/domain/${encodeURIComponent(host)}`;
+    if (pathname === internalDomainPath || pathname.startsWith(`${internalDomainPath}/`)) return NextResponse.next();
+    return localRewrite(request, `/domain/${encodeURIComponent(host)}${pathname === "/" ? "/" : pathname}`);
+  }
+  // API handlers own authentication and must return JSON 401/403 responses.
+  // Sending unauthenticated API requests through the page guard redirects
+  // fetch() to /login (often with HTTP 200), where callers then fail while
+  // parsing HTML as JSON. Keep public project-host rewrites above this guard;
+  // platform APIs now reach their route handlers and enforce verified sessions.
+  if (platformHosts.has(host) && (pathname === "/api" || pathname.startsWith("/api/"))) {
+    return NextResponse.next();
+  }
   const cookie = request.cookies.get(SESSION_COOKIE)?.value;
   const payload = cookie ? decodePayload(cookie) : null;
   const passwordEmailVerified =
-    payload?.firebase?.sign_in_provider !== "password" || payload.email_verified === true;
+    !payload?.app_metadata?.providers?.includes("email") || payload.email_verified === true;
   const valid = payload?.exp != null && payload.exp > Date.now() / 1000 && passwordEmailVerified;
 
   // Signed in with a live session cookie → auth pages bounce to the app.
@@ -103,6 +177,6 @@ export const config = {
   // `.html` is excluded too: Google Search Console fetches its verification
   // file (public/google….html) logged out — a 307 to /login fails the check.
   matcher: [
-    "/((?!api/|_next/static|_next/image|favicon.ico|sw\\.js|audio/live-capture\\.js$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|webmanifest|json|txt|xml|html|woff2?)$).*)",
+    "/:path*",
   ],
 };

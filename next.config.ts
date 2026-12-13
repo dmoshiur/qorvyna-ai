@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Allow production validation builds to write beside the live `.next`
+  // directory, so a failed build cannot take the running local service down.
+  distDir: process.env.QORVYNA_BUILD_DIST_DIR?.trim() || ".next",
   reactStrictMode: true,
   // Hide Next.js's dev badge in local browser sessions.
   devIndicators: false,
@@ -13,21 +16,10 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["*.e2b.app"],
   experimental: {
     serverActions: { bodySizeLimit: "8mb" },
-  },
-  // Firebase's web-auth helper is normally served by
-  // <projectId>.firebaseapp.com. When a deployment deliberately sets
-  // NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN to its own hostname (see
-  // docs/AUTH_DOMAIN_MIGRATION.md), these rewrites make /__/auth/* reach the
-  // reverse proxy in src/app/api/auth/firebase-handler. With the default
-  // Firebase-hosted authDomain nothing requests these paths.
-  //
-  // NOTE: App Router folders starting with "_" are private, so the public
-  // /__/auth path cannot be a route folder itself — hence the rewrite.
-  async rewrites() {
-    return [
-      { source: "/__/auth/:path*", destination: "/api/auth/firebase-handler/:path*" },
-      { source: "/__/auth", destination: "/api/auth/firebase-handler" },
-    ];
+    // /api/chat/media accepts files up to 40 MiB. Next middleware clones the
+    // request body before the route handler runs, so its default 10 MiB cap
+    // truncates multipart uploads and makes request.formData() return no file.
+    middlewareClientMaxBodySize: "50mb",
   },
   // PDFKit and Daytona SDK are Node server libraries; bundling them breaks
   // dynamic/native server imports. Keep them external on the server.
@@ -36,6 +28,12 @@ const nextConfig: NextConfig = {
   // they must be traced into the deployment output.
   outputFileTracingIncludes: {
     "/api/**/*": ["./src/lib/pdf/fonts/**"],
+  },
+  // User generated projects are a separate runtime data volume, never part of
+  // the Next server bundle. Excluding this root also prevents NFT from
+  // recursively expanding the dynamic local-project `users` directory.
+  outputFileTracingExcludes: {
+    "/*": ["./hosted-sites/**", "./hosted-sites/**/*"],
   },
   async headers() {
     return [

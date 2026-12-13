@@ -115,7 +115,8 @@ function installFetch(): void {
       const [, , slug, ...rest] = url.pathname.split("/");
       return serveSite(new NextRequest(raw, { headers }), { params: Promise.resolve({ slug, path: rest.filter(Boolean) }) });
     }
-    if (!raw.startsWith("https://api.groq.com/openai/v1")) throw new Error(`unexpected outbound request: ${raw}`);
+    const aiOrigin = ["https://api.groq.com/openai/v1", "https://api.arena.ai/v1"].find((origin) => raw.startsWith(origin));
+    if (!aiOrigin) throw new Error(`unexpected outbound request: ${raw}`);
     if (raw.endsWith("/models")) return new Response(JSON.stringify({ data: [{ id: QORVYNA_MODEL_ID, context_window: 131072 }] }), { status: 200, headers: { "Content-Type": "application/json" } });
     const body = JSON.parse(String(init?.body)) as { model: string; stream?: boolean; messages: Array<{ role: string; content: string }> };
     const request: GroqRequest = { model: body.model, stream: body.stream === true, auth: String(new Headers(init?.headers).get("authorization")), text: body.messages.map((message) => message.content).join("\n\n") };
@@ -138,7 +139,10 @@ beforeEach(() => {
   stub.clearFaults();
   resetHealthCacheForTests();
   resetScheduler();
-  resetAccountsForTests();
+  resetAccountsForTests({ admin: [{
+    id: "test-arena", label: "Arena test gateway", provider: "arena", baseUrl: "https://api.arena.ai/v1",
+    source: "admin", key: "arena_test_key_01234567890123456789", enabled: true, model: QORVYNA_MODEL_ID, main: true,
+  }] });
   setExecutionGateway(null);
   responders = [];
   groq = [];
@@ -148,6 +152,10 @@ beforeEach(() => {
   vi.stubEnv("GPT_OSS_API_KEY", "");
   vi.stubEnv("GPT_OSS_BASE_URL", "");
   vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN);
+  // These acceptance cases test the generic publish/verify provider path.
+  // The real local Docker host is exercised separately and must never create
+  // containers as a side effect of this unit suite.
+  vi.stubEnv("QORVYNA_LOCAL_PROJECT_HOSTING", "false");
   installFetch();
 });
 afterEach(() => {
@@ -281,9 +289,9 @@ describe("A. large website: create, validate, publish, verify", () => {
     expect(result.run.deployment?.status).toBe("live");
     expect(result.run.fileCount).toBeGreaterThanOrEqual(12);
     const url = String(result.run.deployment?.url);
-    expect(url.startsWith(`${ORIGIN}/s/`)).toBe(true);
-    expect(url).not.toMatch(/localhost|127\.0\.0\.1/);
     const slug = String(result.run.deployment?.slug);
+    expect(url.startsWith(`https://${slug}.`)).toBe(true);
+    expect(url).not.toMatch(/localhost|127\.0\.0\.1|\/s\//);
     // Verified twice: the staged release, then the live address with no credentials.
     expect(logText(result)).toMatch(/Staging verified: 9 pages, \d+ assets/);
     expect(logText(result)).toMatch(/Production verified: 9 pages and 3 assets return HTTP 200/);

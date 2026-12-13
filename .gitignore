@@ -5,6 +5,7 @@
 
 # next.js
 /.next/
+/.next-*/
 /out/
 next-env.d.ts
 
@@ -27,6 +28,9 @@ supabase/.temp
 # testing
 /coverage
 /artifacts
+/.local/
+/hosted-sites/
+/data/backups/
 
 # typescript incremental build info
 tsconfig.tsbuildinfo

@@ -10,6 +10,7 @@ import { AIProviderError, providerErrorFromException, providerErrorFromResponse 
 import { listAccounts, markFailure, markInvalid, markOk, markRateLimited, nextAvailability, observeHeaders, parseResetDuration, selectAccount, unavailableReason } from "@/lib/ai/accounts";
 import { groqQuotaDb, observeGroqCapacity, releaseGroqBootstrap, reserveGroqCapacity, sharedGroqQuotaEnabled } from "@/lib/ai/groq-shared-quota";
 import { assistantContentOnly, assistantDeltaContent, createReasoningStreamFilter, hasReasoningDelta } from "@/lib/ai/reasoning";
+import { estimateMessages, estimateTokens } from "@/lib/ai/orchestrator/context";
 
 export type AIProviderToolCall = {
   id: string;
@@ -102,7 +103,12 @@ export class GroqProvider implements AIProvider {
       if (!res.ok) throw providerErrorFromResponse("Groq", req.model, res, await res.text().catch(() => ""), req.requestId);
       return res;
     }
-    const estimate = Math.ceil(body.length / 4) + Math.min(req.maxTokens ?? 1024, 8192);
+    // Reserve TPM using the same multilingual/code-aware estimate as context
+    // selection, not serialized JSON bytes (which over-counts images and
+    // under-counts Bengali/code unpredictably).
+    const estimate = estimateMessages(req.messages)
+      + estimateTokens(JSON.stringify(req.tools ?? []))
+      + Math.min(req.maxTokens ?? 1024, 8192);
     const tried = new Set<string>();
     let lastError: AIProviderError | null = null;
     let nextAt: number | null = null;
@@ -198,6 +204,12 @@ export class GroqProvider implements AIProvider {
       max_tokens: maxTokens,
       stream,
     };
+    // Groq's Qwen multimodal model documents max_completion_tokens instead
+    // of max_tokens; keep its dedicated vision requests API-compatible.
+    if (req.model === "qwen/qwen3.8-27b") {
+      delete body.max_tokens;
+      body.max_completion_tokens = maxTokens;
+    }
     // Reasoning models require max_completion_tokens and
     // ignore / reject a lone max_tokens. Hide chain-of-thought so the teen
     // only sees the actual answer; keep effort low so first tokens arrive fast.

@@ -1,0 +1,2495 @@
+[
+  {
+    "name": "0CodeKit"
+  },
+  {
+    "name": "1ClickImpact"
+  },
+  {
+    "name": "ActiveCampaign"
+  },
+  {
+    "name": "Activepieces Platform"
+  },
+  {
+    "name": "Actual Budget"
+  },
+  {
+    "name": "Acuity Scheduling"
+  },
+  {
+    "name": "Acumbamail"
+  },
+  {
+    "name": "AddEvent"
+  },
+  {
+    "name": "Afforai"
+  },
+  {
+    "name": "AgentX"
+  },
+  {
+    "name": "AI"
+  },
+  {
+    "name": "AI Answer"
+  },
+  {
+    "name": "Aidbase"
+  },
+  {
+    "name": "AiPrise"
+  },
+  {
+    "name": "Aircall"
+  },
+  {
+    "name": "AirOps"
+  },
+  {
+    "name": "Airparser"
+  },
+  {
+    "name": "Airtable"
+  },
+  {
+    "name": "Airtop"
+  },
+  {
+    "name": "AITable"
+  },
+  {
+    "name": "Alai"
+  },
+  {
+    "name": "Algolia"
+  },
+  {
+    "name": "AltText.ai"
+  },
+  {
+    "name": "AltTextify"
+  },
+  {
+    "name": "Amazon Redshift"
+  },
+  {
+    "name": "Amazon S3"
+  },
+  {
+    "name": "Amazon SES"
+  },
+  {
+    "name": "Amazon SNS"
+  },
+  {
+    "name": "Amazon SQS"
+  },
+  {
+    "name": "Aminos"
+  },
+  {
+    "name": "AMPECO"
+  },
+  {
+    "name": "Anthropic Claude"
+  },
+  {
+    "name": "AnyHook GraphQL"
+  },
+  {
+    "name": "AnyHook Websocket"
+  },
+  {
+    "name": "Apache Kafka"
+  },
+  {
+    "name": "Apify"
+  },
+  {
+    "name": "APITable"
+  },
+  {
+    "name": "APITemplate.io"
+  },
+  {
+    "name": "Apollo"
+  },
+  {
+    "name": "AppFollow"
+  },
+  {
+    "name": "Approval (Legacy)"
+  },
+  {
+    "name": "Asana"
+  },
+  {
+    "name": "Ashby"
+  },
+  {
+    "name": "AskHandle"
+  },
+  {
+    "name": "AskNews"
+  },
+  {
+    "name": "Assembled"
+  },
+  {
+    "name": "AssemblyAI"
+  },
+  {
+    "name": "Attio"
+  },
+  {
+    "name": "Autocalls"
+  },
+  {
+    "name": "Avian"
+  },
+  {
+    "name": "Avoma"
+  },
+  {
+    "name": "AWS Bedrock"
+  },
+  {
+    "name": "AWS Bedrock (Deprecated)"
+  },
+  {
+    "name": "AWS Lambda"
+  },
+  {
+    "name": "AWS Secrets Manager"
+  },
+  {
+    "name": "AWS Textract"
+  },
+  {
+    "name": "Azure Active Directory"
+  },
+  {
+    "name": "Azure Blob Storage"
+  },
+  {
+    "name": "Azure Communication Services"
+  },
+  {
+    "name": "Azure DevOps"
+  },
+  {
+    "name": "Azure OpenAI"
+  },
+  {
+    "name": "Backblaze"
+  },
+  {
+    "name": "BambooHR"
+  },
+  {
+    "name": "Bannerbear"
+  },
+  {
+    "name": "Barcode Lookup"
+  },
+  {
+    "name": "Baremetrics"
+  },
+  {
+    "name": "Base44"
+  },
+  {
+    "name": "Baserow"
+  },
+  {
+    "name": "beamer"
+  },
+  {
+    "name": "Beamer"
+  },
+  {
+    "name": "Beebole"
+  },
+  {
+    "name": "Beehiiv"
+  },
+  {
+    "name": "Bettermode"
+  },
+  {
+    "name": "Bexio"
+  },
+  {
+    "name": "Bigcommerce"
+  },
+  {
+    "name": "BigCommerce"
+  },
+  {
+    "name": "Bigin by Zoho CRM"
+  },
+  {
+    "name": "Bika.ai"
+  },
+  {
+    "name": "Billplz"
+  },
+  {
+    "name": "Binance"
+  },
+  {
+    "name": "Bird"
+  },
+  {
+    "name": "Bitly"
+  },
+  {
+    "name": "Blackbaud"
+  },
+  {
+    "name": "Bland AI"
+  },
+  {
+    "name": "Blockscout"
+  },
+  {
+    "name": "Bloomerang"
+  },
+  {
+    "name": "Bluesky"
+  },
+  {
+    "name": "Bocha"
+  },
+  {
+    "name": "Bokio"
+  },
+  {
+    "name": "Bolna AI"
+  },
+  {
+    "name": "Bonjoro"
+  },
+  {
+    "name": "Bookedin"
+  },
+  {
+    "name": "Box"
+  },
+  {
+    "name": "Brave Search"
+  },
+  {
+    "name": "Brevo"
+  },
+  {
+    "name": "Brilliant Directories"
+  },
+  {
+    "name": "Browse AI"
+  },
+  {
+    "name": "Browserless"
+  },
+  {
+    "name": "Bubble"
+  },
+  {
+    "name": "Buffer"
+  },
+  {
+    "name": "Bumpups"
+  },
+  {
+    "name": "Bursty-ai"
+  },
+  {
+    "name": "BurstyAI"
+  },
+  {
+    "name": "Buttondown"
+  },
+  {
+    "name": "Cal.com"
+  },
+  {
+    "name": "Calendly"
+  },
+  {
+    "name": "Call-rounded"
+  },
+  {
+    "name": "Camb.AI"
+  },
+  {
+    "name": "Campaign Monitor"
+  },
+  {
+    "name": "Canny"
+  },
+  {
+    "name": "Canva"
+  },
+  {
+    "name": "Capsule CRM"
+  },
+  {
+    "name": "Captain-data"
+  },
+  {
+    "name": "Captain Data"
+  },
+  {
+    "name": "Carbone"
+  },
+  {
+    "name": "Cartloom"
+  },
+  {
+    "name": "Cashfree Payments"
+  },
+  {
+    "name": "Certopus"
+  },
+  {
+    "name": "Chainalysis Screening API"
+  },
+  {
+    "name": "ChainAware.AI"
+  },
+  {
+    "name": "Chaindesk"
+  },
+  {
+    "name": "Chargebee"
+  },
+  {
+    "name": "ChargeKeep"
+  },
+  {
+    "name": "Chartly"
+  },
+  {
+    "name": "Chat Aid"
+  },
+  {
+    "name": "Chatbase"
+  },
+  {
+    "name": "Chat Data"
+  },
+  {
+    "name": "Chatfly"
+  },
+  {
+    "name": "Chatling"
+  },
+  {
+    "name": "ChatNode"
+  },
+  {
+    "name": "Chatsistant"
+  },
+  {
+    "name": "Chatwoot"
+  },
+  {
+    "name": "Checkout.com"
+  },
+  {
+    "name": "Chess.com"
+  },
+  {
+    "name": "Circle"
+  },
+  {
+    "name": "Cisco Webex Meetings"
+  },
+  {
+    "name": "Clarifai"
+  },
+  {
+    "name": "Clay"
+  },
+  {
+    "name": "Clearout"
+  },
+  {
+    "name": "ClearoutPhone"
+  },
+  {
+    "name": "Clicdata"
+  },
+  {
+    "name": "ClickFunnels"
+  },
+  {
+    "name": "ClickSend SMS"
+  },
+  {
+    "name": "Clickup"
+  },
+  {
+    "name": "ClickUp"
+  },
+  {
+    "name": "Clockify"
+  },
+  {
+    "name": "Clockodo"
+  },
+  {
+    "name": "Close"
+  },
+  {
+    "name": "CloudConvert"
+  },
+  {
+    "name": "Cloudinary"
+  },
+  {
+    "name": "Cloutly"
+  },
+  {
+    "name": "Coda"
+  },
+  {
+    "name": "Cody"
+  },
+  {
+    "name": "Cognito Forms"
+  },
+  {
+    "name": "Cohere"
+  },
+  {
+    "name": "CometAPI"
+  },
+  {
+    "name": "Comfy.ICU"
+  },
+  {
+    "name": "Confluence"
+  },
+  {
+    "name": "Connections"
+  },
+  {
+    "name": "ConnectUC"
+  },
+  {
+    "name": "Constant Contact"
+  },
+  {
+    "name": "Contentful"
+  },
+  {
+    "name": "Contextual AI"
+  },
+  {
+    "name": "Contiguity"
+  },
+  {
+    "name": "ConvertAPI"
+  },
+  {
+    "name": "ConvertKit"
+  },
+  {
+    "name": "Copper"
+  },
+  {
+    "name": "Copy.ai"
+  },
+  {
+    "name": "Coralogix"
+  },
+  {
+    "name": "Couchbase"
+  },
+  {
+    "name": "Coupa"
+  },
+  {
+    "name": "Crisp"
+  },
+  {
+    "name": "Crypto"
+  },
+  {
+    "name": "Cryptolens"
+  },
+  {
+    "name": "CSV"
+  },
+  {
+    "name": "Cursor"
+  },
+  {
+    "name": "customer.io"
+  },
+  {
+    "name": "Customer.io"
+  },
+  {
+    "name": "CustomGPT"
+  },
+  {
+    "name": "CyberArk"
+  },
+  {
+    "name": "Dappier"
+  },
+  {
+    "name": "Dashworks"
+  },
+  {
+    "name": "Databricks"
+  },
+  {
+    "name": "Datadog"
+  },
+  {
+    "name": "DataForB2B"
+  },
+  {
+    "name": "DataFuel"
+  },
+  {
+    "name": "Datalab"
+  },
+  {
+    "name": "Data Mapper"
+  },
+  {
+    "name": "Data Summarizer"
+  },
+  {
+    "name": "Date Helper"
+  },
+  {
+    "name": "Dato CMS"
+  },
+  {
+    "name": "Deepgram"
+  },
+  {
+    "name": "DeepL"
+  },
+  {
+    "name": "DeepSeek"
+  },
+  {
+    "name": "Deftform"
+  },
+  {
+    "name": "Delay"
+  },
+  {
+    "name": "Denser.ai"
+  },
+  {
+    "name": "Descript"
+  },
+  {
+    "name": "DETECTING-AI.COM"
+  },
+  {
+    "name": "Devin AI"
+  },
+  {
+    "name": "DigitalOcean"
+  },
+  {
+    "name": "DigitalPilot"
+  },
+  {
+    "name": "DIMO"
+  },
+  {
+    "name": "Discord"
+  },
+  {
+    "name": "Discourse"
+  },
+  {
+    "name": "Dittofeed"
+  },
+  {
+    "name": "DocsBot"
+  },
+  {
+    "name": "Doctly AI"
+  },
+  {
+    "name": "DocumentPro"
+  },
+  {
+    "name": "DocuMerge"
+  },
+  {
+    "name": "Docusign"
+  },
+  {
+    "name": "Drip"
+  },
+  {
+    "name": "Dropbox"
+  },
+  {
+    "name": "DropBox"
+  },
+  {
+    "name": "Drupal"
+  },
+  {
+    "name": "Dub"
+  },
+  {
+    "name": "DuckDB"
+  },
+  {
+    "name": "Dumpling AI"
+  },
+  {
+    "name": "Dust"
+  },
+  {
+    "name": "Easy-Peasy.AI"
+  },
+  {
+    "name": "Echowin"
+  },
+  {
+    "name": "Eden-ai"
+  },
+  {
+    "name": "Eden AI"
+  },
+  {
+    "name": "EditionGuard"
+  },
+  {
+    "name": "Elastic Email"
+  },
+  {
+    "name": "ElevenLabs"
+  },
+  {
+    "name": "Emailit"
+  },
+  {
+    "name": "EmailOctopus"
+  },
+  {
+    "name": "Enrich Layer"
+  },
+  {
+    "name": "eSignatures"
+  },
+  {
+    "name": "Ethereum Name Service (ENS)"
+  },
+  {
+    "name": "Everhour"
+  },
+  {
+    "name": "Exa"
+  },
+  {
+    "name": "Extracta-ai"
+  },
+  {
+    "name": "Extracta.ai"
+  },
+  {
+    "name": "Facebook Leads"
+  },
+  {
+    "name": "Facebook Pages"
+  },
+  {
+    "name": "Famulor"
+  },
+  {
+    "name": "Famulor AI - Voice Agent"
+  },
+  {
+    "name": "Fathom"
+  },
+  {
+    "name": "Fathom Analytics"
+  },
+  {
+    "name": "Feathery"
+  },
+  {
+    "name": "FeedHive"
+  },
+  {
+    "name": "Fellow.ai"
+  },
+  {
+    "name": "Figma"
+  },
+  {
+    "name": "Files Helper"
+  },
+  {
+    "name": "FileToPDF"
+  },
+  {
+    "name": "Fillout Forms"
+  },
+  {
+    "name": "Fireberry"
+  },
+  {
+    "name": "Firecrawl"
+  },
+  {
+    "name": "Fireflies.ai"
+  },
+  {
+    "name": "Flipando AI"
+  },
+  {
+    "name": "Fliqr AI"
+  },
+  {
+    "name": "Floqer"
+  },
+  {
+    "name": "Flow-helper"
+  },
+  {
+    "name": "Flow Helper"
+  },
+  {
+    "name": "Flowise"
+  },
+  {
+    "name": "Flowlu"
+  },
+  {
+    "name": "FlowParser"
+  },
+  {
+    "name": "Folk"
+  },
+  {
+    "name": "Foreplay"
+  },
+  {
+    "name": "Formbricks"
+  },
+  {
+    "name": "Form.io"
+  },
+  {
+    "name": "Formitable"
+  },
+  {
+    "name": "Forms"
+  },
+  {
+    "name": "Forms (BETA)"
+  },
+  {
+    "name": "Formsite"
+  },
+  {
+    "name": "Formspark"
+  },
+  {
+    "name": "Formstack"
+  },
+  {
+    "name": "Fountain"
+  },
+  {
+    "name": "Fragment"
+  },
+  {
+    "name": "Frame"
+  },
+  {
+    "name": "FreeAgent"
+  },
+  {
+    "name": "Freshdesk"
+  },
+  {
+    "name": "Freshsales"
+  },
+  {
+    "name": "Freshservice"
+  },
+  {
+    "name": "Frill"
+  },
+  {
+    "name": "Front"
+  },
+  {
+    "name": "FTP/SFTP"
+  },
+  {
+    "name": "Gameball"
+  },
+  {
+    "name": "Gamma"
+  },
+  {
+    "name": "GCloud Pub/Sub"
+  },
+  {
+    "name": "Gender API"
+  },
+  {
+    "name": "generatebanners"
+  },
+  {
+    "name": "GenerateBanners"
+  },
+  {
+    "name": "GetResponse"
+  },
+  {
+    "name": "GhostCMS"
+  },
+  {
+    "name": "Giftbit"
+  },
+  {
+    "name": "Gistly"
+  },
+  {
+    "name": "Gitea"
+  },
+  {
+    "name": "Github"
+  },
+  {
+    "name": "GitHub"
+  },
+  {
+    "name": "Gitlab"
+  },
+  {
+    "name": "GitLab"
+  },
+  {
+    "name": "Gladia"
+  },
+  {
+    "name": "Glide"
+  },
+  {
+    "name": "Gmail"
+  },
+  {
+    "name": "GoodMem"
+  },
+  {
+    "name": "Google Ads"
+  },
+  {
+    "name": "Google BigQuery"
+  },
+  {
+    "name": "Google Calendar"
+  },
+  {
+    "name": "Google Chat"
+  },
+  {
+    "name": "Google Cloud Storage"
+  },
+  {
+    "name": "Google Contacts"
+  },
+  {
+    "name": "Google Docs"
+  },
+  {
+    "name": "Google Document AI"
+  },
+  {
+    "name": "Google Drive"
+  },
+  {
+    "name": "Google Forms"
+  },
+  {
+    "name": "Google Gemini"
+  },
+  {
+    "name": "Google My Business"
+  },
+  {
+    "name": "Google Search"
+  },
+  {
+    "name": "Google Search Console"
+  },
+  {
+    "name": "Google Sheets"
+  },
+  {
+    "name": "Google Slides"
+  },
+  {
+    "name": "Google Tasks"
+  },
+  {
+    "name": "Google Translate"
+  },
+  {
+    "name": "Google Vertex AI"
+  },
+  {
+    "name": "Google Workspace"
+  },
+  {
+    "name": "Gorgias"
+  },
+  {
+    "name": "Gotify"
+  },
+  {
+    "name": "GPTZero"
+  },
+  {
+    "name": "Gptzero-detect-ai"
+  },
+  {
+    "name": "Granola"
+  },
+  {
+    "name": "GraphQL"
+  },
+  {
+    "name": "Gravityforms"
+  },
+  {
+    "name": "Gravity Forms"
+  },
+  {
+    "name": "Greenhouse"
+  },
+  {
+    "name": "GreenPT"
+  },
+  {
+    "name": "Greip"
+  },
+  {
+    "name": "Griptape Cloud"
+  },
+  {
+    "name": "Grist"
+  },
+  {
+    "name": "Grok by xAI"
+  },
+  {
+    "name": "Groq"
+  },
+  {
+    "name": "GuideLite"
+  },
+  {
+    "name": "Hackernews"
+  },
+  {
+    "name": "Hacker News"
+  },
+  {
+    "name": "Harvest"
+  },
+  {
+    "name": "HashiCorp Vault"
+  },
+  {
+    "name": "Hastewire"
+  },
+  {
+    "name": "Heartbeat"
+  },
+  {
+    "name": "Hedy"
+  },
+  {
+    "name": "Help Scout"
+  },
+  {
+    "name": "HeyGen"
+  },
+  {
+    "name": "Heymarket SMS"
+  },
+  {
+    "name": "Hootsuite"
+  },
+  {
+    "name": "Housecall Pro"
+  },
+  {
+    "name": "HTTP"
+  },
+  {
+    "name": "HTTP (OAuth2)"
+  },
+  {
+    "name": "HTTP Request"
+  },
+  {
+    "name": "HubSpot"
+  },
+  {
+    "name": "Hugging Face"
+  },
+  {
+    "name": "Human Input"
+  },
+  {
+    "name": "Hume-ai"
+  },
+  {
+    "name": "Hume AI"
+  },
+  {
+    "name": "Hunter"
+  },
+  {
+    "name": "Hystruct"
+  },
+  {
+    "name": "IBM Cognos Analytics"
+  },
+  {
+    "name": "iLoveAPI"
+  },
+  {
+    "name": "Image Helper"
+  },
+  {
+    "name": "ImageRouter"
+  },
+  {
+    "name": "IMAP"
+  },
+  {
+    "name": "iMeetify"
+  },
+  {
+    "name": "Inbox"
+  },
+  {
+    "name": "Influencers.club"
+  },
+  {
+    "name": "Insightly"
+  },
+  {
+    "name": "Insighto.ai"
+  },
+  {
+    "name": "Instabase"
+  },
+  {
+    "name": "InstaCharts"
+  },
+  {
+    "name": "Instagram for Business"
+  },
+  {
+    "name": "Instantly.ai"
+  },
+  {
+    "name": "Instasent"
+  },
+  {
+    "name": "Intercom"
+  },
+  {
+    "name": "Intruder"
+  },
+  {
+    "name": "Invoice Ninja"
+  },
+  {
+    "name": "Jina AI"
+  },
+  {
+    "name": "Jira Cloud"
+  },
+  {
+    "name": "Jira Data Center"
+  },
+  {
+    "name": "Jira Service Management"
+  },
+  {
+    "name": "Jira Service Management Operations"
+  },
+  {
+    "name": "JoggAI"
+  },
+  {
+    "name": "Jotform"
+  },
+  {
+    "name": "JSON"
+  },
+  {
+    "name": "JumpCloud"
+  },
+  {
+    "name": "Jungle Grid"
+  },
+  {
+    "name": "JustInvoice"
+  },
+  {
+    "name": "Kallabot"
+  },
+  {
+    "name": "Kapso"
+  },
+  {
+    "name": "Katana"
+  },
+  {
+    "name": "Kimai"
+  },
+  {
+    "name": "Kissflow"
+  },
+  {
+    "name": "Kizeo Forms"
+  },
+  {
+    "name": "Klaviyo"
+  },
+  {
+    "name": "Klenty"
+  },
+  {
+    "name": "Klipy"
+  },
+  {
+    "name": "Knack"
+  },
+  {
+    "name": "Knock"
+  },
+  {
+    "name": "Ko-fi"
+  },
+  {
+    "name": "Kommo"
+  },
+  {
+    "name": "Krispcall"
+  },
+  {
+    "name": "KrispCall"
+  },
+  {
+    "name": "Kudosity"
+  },
+  {
+    "name": "Kustomer"
+  },
+  {
+    "name": "LeadConnector"
+  },
+  {
+    "name": "Leap AI"
+  },
+  {
+    "name": "Leexi"
+  },
+  {
+    "name": "Lemlist"
+  },
+  {
+    "name": "Lemon Squeezy"
+  },
+  {
+    "name": "Letmepost"
+  },
+  {
+    "name": "Let's Calendar"
+  },
+  {
+    "name": "Letta"
+  },
+  {
+    "name": "Lever"
+  },
+  {
+    "name": "Lightfunnels"
+  },
+  {
+    "name": "Linear"
+  },
+  {
+    "name": "Line Bot"
+  },
+  {
+    "name": "Linka"
+  },
+  {
+    "name": "LinkedIn"
+  },
+  {
+    "name": "Linkup"
+  },
+  {
+    "name": "LinkupAPI"
+  },
+  {
+    "name": "LiveSession"
+  },
+  {
+    "name": "Llmrails"
+  },
+  {
+    "name": "LLMRails"
+  },
+  {
+    "name": "LobsterMail"
+  },
+  {
+    "name": "LocalAI"
+  },
+  {
+    "name": "Lofty"
+  },
+  {
+    "name": "LogRocket"
+  },
+  {
+    "name": "LogSnag"
+  },
+  {
+    "name": "Lokalise"
+  },
+  {
+    "name": "Loops"
+  },
+  {
+    "name": "Lucidya"
+  },
+  {
+    "name": "Lusha"
+  },
+  {
+    "name": "Luxury Presence"
+  },
+  {
+    "name": "Magical API"
+  },
+  {
+    "name": "Magicslides"
+  },
+  {
+    "name": "MagicSlides"
+  },
+  {
+    "name": "Mailchain"
+  },
+  {
+    "name": "Mailchimp"
+  },
+  {
+    "name": "Mailercheck"
+  },
+  {
+    "name": "MailerLite"
+  },
+  {
+    "name": "Maileroo"
+  },
+  {
+    "name": "Mailgun"
+  },
+  {
+    "name": "Mailjet"
+  },
+  {
+    "name": "Manual Trigger"
+  },
+  {
+    "name": "Manus"
+  },
+  {
+    "name": "Manychat"
+  },
+  {
+    "name": "Mastodon"
+  },
+  {
+    "name": "Math Helper"
+  },
+  {
+    "name": "Matomo"
+  },
+  {
+    "name": "Matrix"
+  },
+  {
+    "name": "Mattermost"
+  },
+  {
+    "name": "Mautic"
+  },
+  {
+    "name": "MCP"
+  },
+  {
+    "name": "MCP Client"
+  },
+  {
+    "name": "Medullar"
+  },
+  {
+    "name": "Meetgeek"
+  },
+  {
+    "name": "MeisterTask"
+  },
+  {
+    "name": "Mem"
+  },
+  {
+    "name": "Mempool"
+  },
+  {
+    "name": "MessageBird"
+  },
+  {
+    "name": "Metabase"
+  },
+  {
+    "name": "Metatext"
+  },
+  {
+    "name": "Microsoft 365 Copilot"
+  },
+  {
+    "name": "Microsoft 365 People"
+  },
+  {
+    "name": "Microsoft 365 Planner"
+  },
+  {
+    "name": "Microsoft Dynamics 365 Business Central"
+  },
+  {
+    "name": "Microsoft Dynamics CRM"
+  },
+  {
+    "name": "Microsoft Excel 365"
+  },
+  {
+    "name": "Microsoft OneDrive"
+  },
+  {
+    "name": "Microsoft OneNote"
+  },
+  {
+    "name": "Microsoft Outlook"
+  },
+  {
+    "name": "Microsoft Outlook Calendar"
+  },
+  {
+    "name": "Microsoft Power BI"
+  },
+  {
+    "name": "Microsoft SharePoint"
+  },
+  {
+    "name": "Microsoft SQL Server"
+  },
+  {
+    "name": "Microsoft Teams"
+  },
+  {
+    "name": "Microsoft Teams Bot"
+  },
+  {
+    "name": "Microsoft To Do"
+  },
+  {
+    "name": "MillionVerifier"
+  },
+  {
+    "name": "Mindee"
+  },
+  {
+    "name": "MindStudio"
+  },
+  {
+    "name": "Missive"
+  },
+  {
+    "name": "Mistral AI"
+  },
+  {
+    "name": "Mixmax"
+  },
+  {
+    "name": "Mixpanel"
+  },
+  {
+    "name": "ModelsLab"
+  },
+  {
+    "name": "Mollie"
+  },
+  {
+    "name": "Monday"
+  },
+  {
+    "name": "monday.com"
+  },
+  {
+    "name": "MongoDB"
+  },
+  {
+    "name": "Moonclerk"
+  },
+  {
+    "name": "Moon Invoice"
+  },
+  {
+    "name": "Motion"
+  },
+  {
+    "name": "MotionTools"
+  },
+  {
+    "name": "Moveo"
+  },
+  {
+    "name": "Moxie"
+  },
+  {
+    "name": "Moxie CRM"
+  },
+  {
+    "name": "Muna"
+  },
+  {
+    "name": "Murf AI"
+  },
+  {
+    "name": "Murf API"
+  },
+  {
+    "name": "MyCase"
+  },
+  {
+    "name": "Mysendingbox"
+  },
+  {
+    "name": "MySQL"
+  },
+  {
+    "name": "Netlify"
+  },
+  {
+    "name": "NetSuite"
+  },
+  {
+    "name": "NeverBounce"
+  },
+  {
+    "name": "Nifty"
+  },
+  {
+    "name": "Ninety"
+  },
+  {
+    "name": "NinjaPipe"
+  },
+  {
+    "name": "Ninox"
+  },
+  {
+    "name": "NocoDB"
+  },
+  {
+    "name": "notion"
+  },
+  {
+    "name": "Notion"
+  },
+  {
+    "name": "ntfy"
+  },
+  {
+    "name": "Ntfy"
+  },
+  {
+    "name": "Nuelink"
+  },
+  {
+    "name": "Octopush SMS"
+  },
+  {
+    "name": "Odoo"
+  },
+  {
+    "name": "Okta"
+  },
+  {
+    "name": "Omni"
+  },
+  {
+    "name": "Omni HR"
+  },
+  {
+    "name": "Omnisend"
+  },
+  {
+    "name": "Oncehub"
+  },
+  {
+    "name": "Onfleet"
+  },
+  {
+    "name": "Open AI"
+  },
+  {
+    "name": "OpenAI"
+  },
+  {
+    "name": "OpenMic AI"
+  },
+  {
+    "name": "OpenPhone"
+  },
+  {
+    "name": "Open-router"
+  },
+  {
+    "name": "OpenRouter"
+  },
+  {
+    "name": "Opnform"
+  },
+  {
+    "name": "Opportify"
+  },
+  {
+    "name": "Oracle Database"
+  },
+  {
+    "name": "Oracle Fusion Cloud ERP"
+  },
+  {
+    "name": "Orimon"
+  },
+  {
+    "name": "Outseta"
+  },
+  {
+    "name": "Paddle"
+  },
+  {
+    "name": "PagerDuty"
+  },
+  {
+    "name": "PandaDoc"
+  },
+  {
+    "name": "Paperform"
+  },
+  {
+    "name": "Parallel"
+  },
+  {
+    "name": "Parser Expert"
+  },
+  {
+    "name": "Parseur"
+  },
+  {
+    "name": "Pastebin"
+  },
+  {
+    "name": "Pastefy"
+  },
+  {
+    "name": "Paywhirl"
+  },
+  {
+    "name": "PDF"
+  },
+  {
+    "name": "PDF4me"
+  },
+  {
+    "name": "PDF.co"
+  },
+  {
+    "name": "Pdfcrowd"
+  },
+  {
+    "name": "PDFMonkey"
+  },
+  {
+    "name": "PeekShot"
+  },
+  {
+    "name": "Pendo"
+  },
+  {
+    "name": "Perplexity AI"
+  },
+  {
+    "name": "Personal AI"
+  },
+  {
+    "name": "PhantomBuster"
+  },
+  {
+    "name": "Phone Validator"
+  },
+  {
+    "name": "Photoroom"
+  },
+  {
+    "name": "Pinch Payments"
+  },
+  {
+    "name": "Pinecone"
+  },
+  {
+    "name": "Pinterest"
+  },
+  {
+    "name": "Pipedrive"
+  },
+  {
+    "name": "Placid"
+  },
+  {
+    "name": "Plausible"
+  },
+  {
+    "name": "Plausible Analytics"
+  },
+  {
+    "name": "Plunk"
+  },
+  {
+    "name": "Pocketbase"
+  },
+  {
+    "name": "Podio"
+  },
+  {
+    "name": "PollyBot AI"
+  },
+  {
+    "name": "PolyDoc"
+  },
+  {
+    "name": "Poper"
+  },
+  {
+    "name": "Postgres"
+  },
+  {
+    "name": "PostHog"
+  },
+  {
+    "name": "Postiz"
+  },
+  {
+    "name": "Postmark"
+  },
+  {
+    "name": "PredictLeads"
+  },
+  {
+    "name": "Predis.ai"
+  },
+  {
+    "name": "Presenton"
+  },
+  {
+    "name": "Productboard"
+  },
+  {
+    "name": "Produktly"
+  },
+  {
+    "name": "PromoteKit"
+  },
+  {
+    "name": "PromptHub"
+  },
+  {
+    "name": "PromptMate"
+  },
+  {
+    "name": "ProvenExpert"
+  },
+  {
+    "name": "Proxycurl"
+  },
+  {
+    "name": "Pubrio"
+  },
+  {
+    "name": "Pushbullet"
+  },
+  {
+    "name": "Pushover"
+  },
+  {
+    "name": "Pylon"
+  },
+  {
+    "name": "Qawafel"
+  },
+  {
+    "name": "Qdrant"
+  },
+  {
+    "name": "QR Code"
+  },
+  {
+    "name": "Quaderno"
+  },
+  {
+    "name": "Queue"
+  },
+  {
+    "name": "Quickbase"
+  },
+  {
+    "name": "QuickBooks Desktop (via Conductor)"
+  },
+  {
+    "name": "Quickbooks Online"
+  },
+  {
+    "name": "QuickBooks Online"
+  },
+  {
+    "name": "QuickBooks Online (Sandbox)"
+  },
+  {
+    "name": "Quickzu"
+  },
+  {
+    "name": "Quizell"
+  },
+  {
+    "name": "Qwilr"
+  },
+  {
+    "name": "RabbitMQ"
+  },
+  {
+    "name": "raia"
+  },
+  {
+    "name": "Raindrop"
+  },
+  {
+    "name": "RapidText AI"
+  },
+  {
+    "name": "Razorpay"
+  },
+  {
+    "name": "Reachinbox"
+  },
+  {
+    "name": "ReachInbox"
+  },
+  {
+    "name": "Readwise"
+  },
+  {
+    "name": "Recall.ai"
+  },
+  {
+    "name": "Recurly"
+  },
+  {
+    "name": "Reddit"
+  },
+  {
+    "name": "Rendex"
+  },
+  {
+    "name": "Reoon Email Verifier"
+  },
+  {
+    "name": "Reply.io"
+  },
+  {
+    "name": "Resend"
+  },
+  {
+    "name": "Respaid"
+  },
+  {
+    "name": "Respond.io"
+  },
+  {
+    "name": "Retable"
+  },
+  {
+    "name": "Retell AI"
+  },
+  {
+    "name": "re:tune"
+  },
+  {
+    "name": "Returning AI"
+  },
+  {
+    "name": "RingCentral"
+  },
+  {
+    "name": "Robolly"
+  },
+  {
+    "name": "Roe AI"
+  },
+  {
+    "name": "Rounded-studio"
+  },
+  {
+    "name": "RSS Feed"
+  },
+  {
+    "name": "Runware"
+  },
+  {
+    "name": "Runway"
+  },
+  {
+    "name": "Saastic"
+  },
+  {
+    "name": "Sage Accounting"
+  },
+  {
+    "name": "Sage Intacct"
+  },
+  {
+    "name": "Saleor"
+  },
+  {
+    "name": "Salesforce"
+  },
+  {
+    "name": "Salesloft"
+  },
+  {
+    "name": "Salla"
+  },
+  {
+    "name": "Salsa"
+  },
+  {
+    "name": "SAP Ariba"
+  },
+  {
+    "name": "Sardis"
+  },
+  {
+    "name": "SavvyCal"
+  },
+  {
+    "name": "Scenario"
+  },
+  {
+    "name": "Schedule"
+  },
+  {
+    "name": "ScrapeGraphAI"
+  },
+  {
+    "name": "Scrapeless"
+  },
+  {
+    "name": "SeekTable"
+  },
+  {
+    "name": "Segment"
+  },
+  {
+    "name": "Sender"
+  },
+  {
+    "name": "Sendfox"
+  },
+  {
+    "name": "SendFox"
+  },
+  {
+    "name": "SendGrid"
+  },
+  {
+    "name": "Sendinblue"
+  },
+  {
+    "name": "SendIt"
+  },
+  {
+    "name": "SendPulse"
+  },
+  {
+    "name": "Sendr"
+  },
+  {
+    "name": "Sendy"
+  },
+  {
+    "name": "Senja"
+  },
+  {
+    "name": "SerpApi"
+  },
+  {
+    "name": "Serpstat"
+  },
+  {
+    "name": "ServiceNow"
+  },
+  {
+    "name": "Sessions.us"
+  },
+  {
+    "name": "seven"
+  },
+  {
+    "name": "SFTP"
+  },
+  {
+    "name": "Shippo"
+  },
+  {
+    "name": "Shopify"
+  },
+  {
+    "name": "Short.io"
+  },
+  {
+    "name": "SignNow"
+  },
+  {
+    "name": "Signrequest"
+  },
+  {
+    "name": "SimplePDF"
+  },
+  {
+    "name": "SimpliRoute"
+  },
+  {
+    "name": "SimplyBook.me"
+  },
+  {
+    "name": "SimplyPrint"
+  },
+  {
+    "name": "Sitespeakai"
+  },
+  {
+    "name": "SiteSpeakAI"
+  },
+  {
+    "name": "SkyPrep"
+  },
+  {
+    "name": "Skyvern"
+  },
+  {
+    "name": "Slack"
+  },
+  {
+    "name": "Slashed"
+  },
+  {
+    "name": "SlashedCloud"
+  },
+  {
+    "name": "SlideSpeak"
+  },
+  {
+    "name": "Slite"
+  },
+  {
+    "name": "Smaily"
+  },
+  {
+    "name": "SmartLead"
+  },
+  {
+    "name": "Smartsheet"
+  },
+  {
+    "name": "SmartSuite"
+  },
+  {
+    "name": "Smoove"
+  },
+  {
+    "name": "smsmode"
+  },
+  {
+    "name": "smtp"
+  },
+  {
+    "name": "SMTP"
+  },
+  {
+    "name": "Snowflake"
+  },
+  {
+    "name": "SOAP"
+  },
+  {
+    "name": "Socialkit"
+  },
+  {
+    "name": "Softr"
+  },
+  {
+    "name": "Sofya"
+  },
+  {
+    "name": "Sperse"
+  },
+  {
+    "name": "Splitwise"
+  },
+  {
+    "name": "Spotify"
+  },
+  {
+    "name": "square"
+  },
+  {
+    "name": "Square"
+  },
+  {
+    "name": "Stability AI"
+  },
+  {
+    "name": "Stable Dffusion web UI"
+  },
+  {
+    "name": "Storage"
+  },
+  {
+    "name": "Straico"
+  },
+  {
+    "name": "Strale"
+  },
+  {
+    "name": "Streak"
+  },
+  {
+    "name": "Stripe"
+  },
+  {
+    "name": "Sub Flows"
+  },
+  {
+    "name": "Supabase"
+  },
+  {
+    "name": "Supadata"
+  },
+  {
+    "name": "SurrealDB"
+  },
+  {
+    "name": "SurveyMonkey"
+  },
+  {
+    "name": "SurveyTale"
+  },
+  {
+    "name": "SwarmNode"
+  },
+  {
+    "name": "Synthesia"
+  },
+  {
+    "name": "Systeme.io"
+  },
+  {
+    "name": "Tableau"
+  },
+  {
+    "name": "Tables"
+  },
+  {
+    "name": "Tags"
+  },
+  {
+    "name": "Talkable"
+  },
+  {
+    "name": "Tally"
+  },
+  {
+    "name": "Tapfiliate"
+  },
+  {
+    "name": "Tarvent"
+  },
+  {
+    "name": "Taskade"
+  },
+  {
+    "name": "Tavily"
+  },
+  {
+    "name": "Teable"
+  },
+  {
+    "name": "Teamhood"
+  },
+  {
+    "name": "Teamleader"
+  },
+  {
+    "name": "Teamwork"
+  },
+  {
+    "name": "Telegram bot"
+  },
+  {
+    "name": "Telegram Bot"
+  },
+  {
+    "name": "Telnyx"
+  },
+  {
+    "name": "Tenzo"
+  },
+  {
+    "name": "TextCortex AI"
+  },
+  {
+    "name": "Text Helper"
+  },
+  {
+    "name": "Thankster"
+  },
+  {
+    "name": "TickTick"
+  },
+  {
+    "name": "Tidely"
+  },
+  {
+    "name": "Tidycal"
+  },
+  {
+    "name": "TidyCal"
+  },
+  {
+    "name": "TimelinesAI"
+  },
+  {
+    "name": "TimeOps"
+  },
+  {
+    "name": "Tiny Talk AI"
+  },
+  {
+    "name": "tl;dv"
+  },
+  {
+    "name": "Todoist"
+  },
+  {
+    "name": "Toggl Track"
+  },
+  {
+    "name": "Total CMS"
+  },
+  {
+    "name": "trello"
+  },
+  {
+    "name": "Trello"
+  },
+  {
+    "name": "TrueLayer"
+  },
+  {
+    "name": "Trust"
+  },
+  {
+    "name": "Twenty"
+  },
+  {
+    "name": "Twilio"
+  },
+  {
+    "name": "Twin Web Agent"
+  },
+  {
+    "name": "Twitch"
+  },
+  {
+    "name": "Twitter"
+  },
+  {
+    "name": "Typeform"
+  },
+  {
+    "name": "TypeForm"
+  },
+  {
+    "name": "Typefully"
+  },
+  {
+    "name": "Umami"
+  },
+  {
+    "name": "Upgrade.chat"
+  },
+  {
+    "name": "UptimeRobot"
+  },
+  {
+    "name": "Uscreen"
+  },
+  {
+    "name": "UXsniff"
+  },
+  {
+    "name": "Vadoo AI"
+  },
+  {
+    "name": "ValidatedMails"
+  },
+  {
+    "name": "Valyu"
+  },
+  {
+    "name": "Vapi"
+  },
+  {
+    "name": "VBOUT"
+  },
+  {
+    "name": "Vercel"
+  },
+  {
+    "name": "Vero"
+  },
+  {
+    "name": "Video AI"
+  },
+  {
+    "name": "VideoAsk"
+  },
+  {
+    "name": "VidLab7"
+  },
+  {
+    "name": "Vidnoz"
+  },
+  {
+    "name": "Village"
+  },
+  {
+    "name": "Vimeo"
+  },
+  {
+    "name": "Visible"
+  },
+  {
+    "name": "VLM Run"
+  },
+  {
+    "name": "VoIPstudio"
+  },
+  {
+    "name": "Vouchery"
+  },
+  {
+    "name": "VTEX"
+  },
+  {
+    "name": "Vtiger"
+  },
+  {
+    "name": "Wafeq"
+  },
+  {
+    "name": "WaitWhile"
+  },
+  {
+    "name": "Wayfront"
+  },
+  {
+    "name": "Wealthbox"
+  },
+  {
+    "name": "Webflow"
+  },
+  {
+    "name": "Webhook"
+  },
+  {
+    "name": "Webling"
+  },
+  {
+    "name": "WebScraping AI"
+  },
+  {
+    "name": "Wedof"
+  },
+  {
+    "name": "Weekdone"
+  },
+  {
+    "name": "WhatConverts"
+  },
+  {
+    "name": "Whatsable"
+  },
+  {
+    "name": "WhatsApp Business"
+  },
+  {
+    "name": "WhatsScale"
+  },
+  {
+    "name": "Wistia"
+  },
+  {
+    "name": "Wonderchat"
+  },
+  {
+    "name": "WooCommerce"
+  },
+  {
+    "name": "Woodpecker"
+  },
+  {
+    "name": "Wootric"
+  },
+  {
+    "name": "Word Documents"
+  },
+  {
+    "name": "Wordpress"
+  },
+  {
+    "name": "WordPress"
+  },
+  {
+    "name": "Workable"
+  },
+  {
+    "name": "Workday"
+  },
+  {
+    "name": "Wrike"
+  },
+  {
+    "name": "Writesonic"
+  },
+  {
+    "name": "Writesonic-bulk"
+  },
+  {
+    "name": "Wufoo"
+  },
+  {
+    "name": "Xero"
+  },
+  {
+    "name": "XML"
+  },
+  {
+    "name": "Xquik"
+  },
+  {
+    "name": "YouCanBookMe"
+  },
+  {
+    "name": "Youform"
+  },
+  {
+    "name": "YouTrack"
+  },
+  {
+    "name": "Youtube"
+  },
+  {
+    "name": "YouTube"
+  },
+  {
+    "name": "Zagomail"
+  },
+  {
+    "name": "Zendesk"
+  },
+  {
+    "name": "Zendesk-sell"
+  },
+  {
+    "name": "Zeplin"
+  },
+  {
+    "name": "ZeroBounce"
+  },
+  {
+    "name": "Zoho Bookings"
+  },
+  {
+    "name": "Zoho Books"
+  },
+  {
+    "name": "Zoho Campaigns"
+  },
+  {
+    "name": "Zoho CRM"
+  },
+  {
+    "name": "Zoho Desk"
+  },
+  {
+    "name": "Zoho Invoice"
+  },
+  {
+    "name": "Zoho Mail"
+  },
+  {
+    "name": "Zoo"
+  },
+  {
+    "name": "Zoom"
+  },
+  {
+    "name": "Zuora"
+  }
+]

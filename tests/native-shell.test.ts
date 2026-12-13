@@ -23,12 +23,12 @@ import { classifyRoute } from "../src/lib/ai/routing-policy";
 const read = (path: string) => readFileSync(path, "utf8");
 
 describe("native shell — authentication surface", () => {
-  it("offers Google only, with email/password as the primary form", () => {
-    const html = renderToStaticMarkup(createElement(OAuthButtons, { onGoogle: () => {} }));
+  it("offers Google and GitHub, with email/password as the primary form", () => {
+    const html = renderToStaticMarkup(createElement(OAuthButtons, { onGoogle: () => {}, onGitHub: () => {} }));
     expect(html).toContain("Continue with Google");
+    expect(html).toContain("GitHub sign-in setup required");
     expect(html.toLowerCase()).not.toContain("facebook");
-    // One button, not a half-empty two-column grid.
-    expect(html.match(/<button/g) ?? []).toHaveLength(1);
+    expect(html.match(/<button/g) ?? []).toHaveLength(2);
   });
 
   it("exports a Google icon and no Facebook icon", () => {

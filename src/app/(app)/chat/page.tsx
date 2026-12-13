@@ -15,7 +15,7 @@ export default async function ChatHomePage({ searchParams }: { searchParams: Pro
   console.info(`[QORVYNA chat] history loaded`, { conversation: null, messages: 0, mode });
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-1 flex-col">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-none flex-1 flex-col">
       <ChatClient key={`${fresh ?? "home"}-${mode}`} initialMessages={[]} conversationId={null} isTemporary={false} initialMode={mode} />
     </div>
   );

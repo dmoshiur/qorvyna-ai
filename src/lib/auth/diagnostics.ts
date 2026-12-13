@@ -14,9 +14,7 @@
 // console group so `next dev` shows the full story.
 // =============================================================================
 
-import { firebaseAuthDomain, firebaseAuthUsesSameOriginHandler, firebaseProjectId } from "@/lib/env-public";
-
-export type AuthMethod = "google" | "facebook" | "password" | "popup" | "link" | "session" | "webview-redirect-fallback";
+export type AuthMethod = "google" | "github" | "password" | "popup" | "link" | "session" | "webview-redirect-fallback";
 export type AuthStage =
   | "start"
   | "popup-start"
@@ -94,7 +92,7 @@ export type AuthEnvironment = {
   hostname: string;
   origin: string;
   authDomain: string;
-  authDomainSource: "firebase-host" | "same-origin-proxy";
+  authDomainSource: "supabase-auth";
   projectId: string;
   secureContext: boolean;
 };
@@ -104,15 +102,15 @@ export function authEnvironment(): AuthEnvironment {
   return {
     hostname: hasWindow ? window.location.hostname : "",
     origin: hasWindow ? window.location.origin : "",
-    authDomain: firebaseAuthDomain,
-    authDomainSource: firebaseAuthUsesSameOriginHandler ? "same-origin-proxy" : "firebase-host",
-    projectId: firebaseProjectId,
+    authDomain: "self-hosted-supabase",
+    authDomainSource: "supabase-auth",
+    projectId: "qorvyna",
     secureContext: hasWindow ? window.isSecureContext : false,
   };
 }
 
 export type AuthLifecycleEvent =
-  | "FIREBASE_INITIALIZED"
+  | "SUPABASE_AUTH_INITIALIZED"
   | "POPUP_SIGN_IN_STARTED"
   | "POPUP_SIGN_IN_COMPLETED"
   | "AUTH_STATE_CHANGED"
@@ -126,7 +124,7 @@ export type AuthDiagnostic = {
   event?: AuthLifecycleEvent;
   stage: AuthStage;
   method: AuthMethod;
-  provider?: "google" | "facebook";
+  provider?: "google" | "github";
   error?: unknown;
   /** Extra non-secret facts (redirect consumed, destination, etc.). */
   detail?: Record<string, string | number | boolean | undefined>;
@@ -194,13 +192,13 @@ export function logAuthEvent(
   options: {
     stage?: AuthStage;
     method?: AuthMethod;
-    provider?: "google" | "facebook";
+    provider?: "google" | "github";
     error?: unknown;
     detail?: Record<string, string | number | boolean | undefined>;
   } = {},
 ): void {
   const stageByEvent: Record<AuthLifecycleEvent, AuthStage> = {
-    FIREBASE_INITIALIZED: "auth-init",
+    SUPABASE_AUTH_INITIALIZED: "auth-init",
     POPUP_SIGN_IN_STARTED: "popup-start",
     POPUP_SIGN_IN_COMPLETED: "popup-result",
     AUTH_STATE_CHANGED: "auth-state",

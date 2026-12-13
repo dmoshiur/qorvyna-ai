@@ -8,7 +8,7 @@
 
 import "server-only";
 import crypto from "node:crypto";
-import { Db, nowTs, toTs } from "@/lib/firebase/admin";
+import { Db, adminAuth, nowTs, toTs } from "@/lib/firebase/admin";
 import type { SessionUser } from "@/lib/firebase/session";
 import { descDoc, safeIso } from "@/lib/server/sort";
 import { identityHashes, maskLast4, validateCertNumber } from "@/lib/server/identity-number";
@@ -48,13 +48,13 @@ export function validateDob(dob: string | null | undefined): number {
 // Called from /api/auth/session on every sign-in; idempotent.
 // ---------------------------------------------------------------------------
 export async function ensureUserDocuments(
-  auth: ReturnType<typeof import("firebase-admin/auth").getAuth>,
+  auth: ReturnType<typeof adminAuth>,
   d: Db,
   uid: string,
   email: string | null,
   displayName?: string,
 ): Promise<void> {
-  let record: import("firebase-admin/auth").UserRecord | null = null;
+  let record: Awaited<ReturnType<ReturnType<typeof adminAuth>["getUser"]>> | null = null;
   try {
     record = await auth.getUser(uid);
   } catch {
@@ -377,7 +377,7 @@ export async function bootstrapAdmin(d: Db, user: SessionUser, key: string) {
     created_at: nowTs(),
   });
   await seedAdminRbac(d);
-  const auth = (await import("firebase-admin/auth")).getAuth();
+  const auth = adminAuth();
   await auth.setCustomUserClaims(user.uid, { admin: true, role: "super_admin" });
   await logAudit(d, user.uid, "admin_bootstrap", "admin_role_assignments", user.uid, "first super_admin");
   return { role: "super_admin" };
@@ -427,7 +427,7 @@ export async function adminSetUserRole(d: Db, actor: SessionUser, p: { uid: stri
   // A super admin may not lock themselves out — there must always be one left.
   if (uid === actor.uid) throw new RpcError("ROLE_SELF_DEMOTION", 400);
 
-  const auth = (await import("firebase-admin/auth")).getAuth();
+  const auth = adminAuth();
   const previous = await adminRoleOf(d, uid);
 
   if (role === NO_ROLE) {
@@ -465,7 +465,7 @@ export async function adminSetUserRole(d: Db, actor: SessionUser, p: { uid: stri
 
 export async function adminSetUserDisabled(d: Db, actor: SessionUser, p: { uid: string; disabled: boolean }) {
   if ((await adminRoleOf(d, actor.uid)) !== "super_admin") throw new RpcError("PERMISSION_DENIED", 403);
-  const auth = (await import("firebase-admin/auth")).getAuth();
+  const auth = adminAuth();
   await auth.updateUser(p.uid, { disabled: p.disabled });
   if (p.disabled) await auth.revokeRefreshTokens(p.uid);
   await logAudit(d, actor.uid, p.disabled ? "user_disabled" : "user_enabled", "user", p.uid, "");
@@ -729,8 +729,27 @@ export async function revokeSession(d: Db, user: SessionUser, sessionId: string)
 // 7. ADMIN RBAC
 // ---------------------------------------------------------------------------
 export async function isAdmin(d: Db, uid: string): Promise<boolean> {
+  if (await isConfiguredSuperAdmin(uid)) return true;
   const assignment = await d.collection("admin_role_assignments").doc(uid).get();
   return assignment.exists;
+}
+
+const configuredAdminCache = new Map<string, { allowed: boolean; expiresAt: number }>();
+/** Env allowlist is only honored after resolving the authenticated Firebase UID to a verified account. */
+async function isConfiguredSuperAdmin(uid: string): Promise<boolean> {
+  const allowedEmails = new Set((process.env.QORVYNA_SUPER_ADMIN_EMAILS ?? "").split(",").map((email) => email.trim().toLowerCase()).filter(Boolean));
+  if (!allowedEmails.size || !uid) return false;
+  const cached = configuredAdminCache.get(uid);
+  if (cached && cached.expiresAt > Date.now()) return cached.allowed;
+  let allowed = false;
+  try {
+    const user = await adminAuth().getUser(uid);
+    allowed = user.emailVerified === true && Boolean(user.email && allowedEmails.has(user.email.trim().toLowerCase()));
+  } catch {
+    allowed = false;
+  }
+  configuredAdminCache.set(uid, { allowed, expiresAt: Date.now() + 60_000 });
+  return allowed;
 }
 
 /**
@@ -739,6 +758,7 @@ export async function isAdmin(d: Db, uid: string): Promise<boolean> {
  * or redirect the panel. Never throws — Firestore failures log and return [].
  */
 export async function listAdminPermissionCodes(d: Db, uid: string): Promise<string[]> {
+  if (await isConfiguredSuperAdmin(uid)) return [...ALL_ADMIN_PERMISSION_CODES];
   try {
     const assignment = await d.collection("admin_role_assignments").doc(uid).get();
     if (!assignment.exists) return [];
@@ -763,6 +783,7 @@ export async function listAdminPermissionCodes(d: Db, uid: string): Promise<stri
 }
 
 export async function hasPermission(d: Db, uid: string, permission: string): Promise<boolean> {
+  if (await isConfiguredSuperAdmin(uid)) return true;
   const assignment = await d.collection("admin_role_assignments").doc(uid).get();
   if (!assignment.exists) return false;
   const roleId = String(assignment.data()?.role_id ?? "");
@@ -795,12 +816,12 @@ export async function logAudit(
 
 export async function adminListUsers(d: Db, requester: SessionUser) {
   if (!(await hasPermission(d, requester.uid, "users.view"))) throw new RpcError("PERMISSION_DENIED", 403);
-  const auth = (await import("firebase-admin/auth")).getAuth();
+  const auth = adminAuth();
   const [profiles, consents, verifications, listed, roleAssignments] = await Promise.all([
     d.collection("profiles").limit(500).get(),
     d.collection("guardian_consents").get(),
     d.collection("identity_verifications").get(),
-    auth.listUsers(500).catch(() => ({ users: [] as import("firebase-admin/auth").UserRecord[] })),
+    auth.listUsers(500).catch(() => ({ users: [] as Awaited<ReturnType<ReturnType<typeof adminAuth>["getUser"]>>[] })),
     d.collection("admin_role_assignments").get().catch(() => ({ docs: [] as never[] })),
   ]);
   // Admin role per user — normalised through the canonical catalog so legacy
@@ -1042,56 +1063,8 @@ export async function verifyCertificateLookup(d: Db, certificateId: string) {
   return result;
 }
 
-// ---------------------------------------------------------------------------
-// 10. RAG (ported from tsvector search to token-overlap scoring)
-// ---------------------------------------------------------------------------
-function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9\u0980-\u09FF\s]/g, " ")
-    .split(/\s+/)
-    .filter((t) => t.length > 2);
-}
-
-export type RagChunk = { title: string; content: string; source_type: string; trust_level: string };
-
-export async function ragSearch(d: Db, query: string, limit = 5): Promise<RagChunk[]> {
-  const terms = tokenize(query.slice(0, 200));
-  if (terms.length === 0) return [];
-  const [chunks, articles, lessons, resources] = await Promise.all([
-    d.collection("document_chunks").where("trust_level", "in", ["trusted_official", "trusted_internal"]).limit(300).get(),
-    d.collection("scam_articles").where("status", "==", "active").limit(300).get(),
-    d.collection("lessons").limit(500).get(),
-    d.collection("reporting_resources").where("status", "==", "active").limit(200).get(),
-  ]);
-
-  const scored: { chunk: RagChunk; score: number }[] = [];
-  const score = (title: string, body: string, chunk: RagChunk) => {
-    const haystack = tokenize(`${title} ${body}`);
-    const set = new Set(haystack);
-    let s = 0;
-    for (const t of terms) if (set.has(t)) s += 1;
-    if (s > 0) scored.push({ chunk, score: s + (title.toLowerCase().includes(terms[0]) ? 0.5 : 0) });
-  };
-
-  for (const c of chunks.docs) score(c.data().title ?? "", c.data().content ?? "", {
-    title: c.data().title, content: c.data().content, source_type: c.data().source_type ?? "knowledge", trust_level: c.data().trust_level ?? "trusted_internal",
-  });
-  for (const a of articles.docs) {
-    const data = a.data();
-    const body = `${data.description ?? ""} ${data.warning_signs ?? ""} ${data.prevention ?? ""}`;
-    score(data.title ?? "", body, { title: data.title, content: body, source_type: "scam_article", trust_level: data.trust_level ?? "trusted_internal" });
-  }
-  for (const l of lessons.docs) score(l.data().title ?? "", l.data().body ?? "", {
-    title: l.data().title, content: l.data().body, source_type: "lesson", trust_level: "trusted_internal",
-  });
-  for (const r of resources.docs) {
-    const data = r.data();
-    const body = `${data.description ?? ""} ${data.official_url ?? ""}`;
-    score(data.organization ?? "", body, { title: data.organization, content: body, source_type: "reporting_resource", trust_level: "trusted_official" });
-  }
-  return scored.sort((a, b) => b.score - a.score).slice(0, limit).map((s) => s.chunk);
-}
+// RAG lives in its own module so RPC and chat use the same retriever.
+export { ragAgenticSearch, ragSearch } from "@/lib/server/rag";
 
 // ---------------------------------------------------------------------------
 // 11. SECURITY SCORE (server-side; the UI only displays the result)
@@ -1099,7 +1072,7 @@ export async function ragSearch(d: Db, query: string, limit = 5): Promise<RagChu
 export async function securityScore(d: Db, user: SessionUser): Promise<number> {
   let score = 40;
   try {
-    const auth = (await import("firebase-admin/auth")).getAuth();
+    const auth = adminAuth();
     const record = await auth.getUser(user.uid);
     const totp = (record.multiFactor?.enrolledFactors ?? []).some((f) => f.factorId === "totp");
     if (totp) score += 20;

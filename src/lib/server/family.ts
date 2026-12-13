@@ -22,7 +22,7 @@
 import "server-only";
 import crypto from "node:crypto";
 import QRCode from "qrcode";
-import { Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "@/lib/server/timestamp";
 import {
   familyInvitationUrl,
   familyPairingUrl,

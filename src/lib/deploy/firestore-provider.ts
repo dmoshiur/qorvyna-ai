@@ -18,6 +18,7 @@
 import { deployVerdict } from "@/lib/deploy/classify";
 import "server-only";
 import crypto from "node:crypto";
+import { resolveTxt } from "node:dns/promises";
 import type { Db } from "@/lib/firebase/admin";
 import { nowTs } from "@/lib/firebase/admin";
 import type { SessionUser } from "@/lib/firebase/session";
@@ -41,6 +42,8 @@ import {
 import { loadProjectFiles } from "@/lib/server/projects";
 import { prepareNewUrl, type ProjectUrl, type UrlKind } from "@/lib/deploy/urls";
 import { verifyPublishedDeployment } from "@/lib/deploy/verify";
+import { buildNodeStaticProject } from "@/lib/server/local-project-runtime";
+import { hostedDomainDocId, projectPublicUrl } from "@/lib/server/local-hosting";
 
 const MAX_LOG_ENTRIES = 60;
 const MAX_SNAPSHOT_FILES = 60;
@@ -96,7 +99,7 @@ export class FirestoreDeploymentProvider {
       customDomain: "dns_challenge",
       rollback: true,
       logs: true,
-      runsBundler: false,
+      runsBundler: true,
       serverRuntime: false,
       publishRatePerHour: null,
     };
@@ -119,8 +122,16 @@ export class FirestoreDeploymentProvider {
     const envPublic = await this.envPublic(projectId);
     let bundle: BundleOutcome;
     let artifacts: ProjectFile[] = [];
+    let validationSource = source;
     try {
-      const built = buildPublishedFiles(source, envPublic);
+      const manifest = source.find((file) => file.path.toLowerCase() === "package.json" && file.encoding !== "base64");
+      const hasBuildScript = (() => {
+        if (!manifest) return false;
+        try { return typeof (JSON.parse(manifest.content) as { scripts?: { build?: unknown } }).scripts?.build === "string"; }
+        catch { return false; }
+      })();
+      if (hasBuildScript) validationSource = await buildNodeStaticProject(this.user.uid, projectId, source);
+      const built = buildPublishedFiles(validationSource, envPublic);
       artifacts = built.outFiles;
       if (Object.keys(envPublic).length) {
         artifacts = [
@@ -145,7 +156,7 @@ export class FirestoreDeploymentProvider {
     } catch (error) {
       bundle = { ran: true, ok: false, error: bundlerMessage(error) };
     }
-    const report = validateProject(source, { bundle, envPublic });
+    const report = validateProject(validationSource, { bundle, envPublic });
     return {
       ok: report.checks.every((check) => check.status !== "failed") && bundle.ran && bundle.ok,
       report,
@@ -280,6 +291,10 @@ export class FirestoreDeploymentProvider {
         },
         { merge: true },
       );
+      const customDomain = String(data.custom_domain ?? "").toLowerCase();
+      if (customDomain && data.custom_domain_status === "verified") {
+        await this.d.collection("hosted_domains").doc(hostedDomainDocId(customDomain)).set({ hostname: customDomain, owner_id: this.user.uid, project_id: input.projectId, slug, status: "active", updated_at: nowTs() }, { merge: true });
+      }
       await this.syncGeneratedUrls(input.projectId, slug);
 
       if (previousLive && previousLive !== deploymentRef.id) {
@@ -499,6 +514,7 @@ export class FirestoreDeploymentProvider {
     if (!validation.ok) throw new RpcError(validation.code, 400);
 
     const slug = data.live_slug as string | null | undefined;
+    let customToken = "";
     if (validation.kind === "generated") {
       const aliasSlug = validation.slug!;
       if (!isValidDeploySlug(aliasSlug)) throw new RpcError("SLUG_INVALID", 400);
@@ -527,6 +543,10 @@ export class FirestoreDeploymentProvider {
 
     if (validation.kind === "custom") {
       const token = crypto.randomBytes(16).toString("hex");
+      customToken = token;
+      const hostedDomainRef = this.d.collection("hosted_domains").doc(hostedDomainDocId(validation.hostname));
+      const existingHost = await hostedDomainRef.get();
+      if (existingHost.exists && existingHost.data()?.owner_id !== this.user.uid) throw new RpcError("DOMAIN_ALREADY_CONNECTED", 409);
       await ref.set(
         {
           custom_domain: validation.hostname,
@@ -536,6 +556,7 @@ export class FirestoreDeploymentProvider {
         },
         { merge: true },
       );
+      await hostedDomainRef.set({ hostname: validation.hostname, owner_id: this.user.uid, project_id: input.projectId, slug: slug ?? null, status: "pending", verification_token: token, updated_at: nowTs() }, { merge: true });
     }
 
     const url: ProjectUrl = {
@@ -548,9 +569,7 @@ export class FirestoreDeploymentProvider {
       status: validation.kind === "custom" ? "pending_dns" : "active",
       detail:
         validation.kind === "custom"
-          ? "Add a CNAME for this hostname to the QORVYNA host, then publish https://" +
-            validation.hostname +
-            "/.well-known/matrix-domain with the challenge token."
+          ? `Set CNAME ${validation.hostname} → ${process.env.QORVYNA_TUNNEL_CNAME_TARGET?.trim() || "qorvyna.online"}; add TXT _qorvyna.${validation.hostname} = ${customToken}. Then verify DNS here.`
           : validation.kind === "preview"
             ? "Sandboxed preview served from the current project files."
             : "Alias of the same deployment — the host serves it immediately.",
@@ -574,6 +593,7 @@ export class FirestoreDeploymentProvider {
       }
     }
     if (target.kind === "custom") {
+      await this.d.collection("hosted_domains").doc(hostedDomainDocId(target.hostname)).delete().catch(() => {});
       await this.d
         .collection("projects")
         .doc(projectId)
@@ -629,26 +649,30 @@ export class FirestoreDeploymentProvider {
     let verified = false;
     let detail = "";
     try {
-      const res = await fetch(`https://${domain}/.well-known/matrix-domain`, { redirect: "follow", signal: AbortSignal.timeout(8000) });
-      const body = (await res.text()).trim();
-      verified = res.ok && body.includes(token);
-      if (!verified) detail = "The challenge file was not reachable yet.";
+      const records = await resolveTxt(`_qorvyna.${domain}`);
+      verified = records.flat().some((value) => value.trim() === token);
+      if (!verified) detail = `Add the TXT record _qorvyna.${domain} with the challenge value shown in the domain settings.`;
     } catch {
-      detail = "The challenge file could not be fetched.";
+      detail = `DNS verification record _qorvyna.${domain} was not found yet.`;
     }
-    let status = verified ? "pending_hosting" : "pending_dns";
-    if (verified) {
-      // Second, stronger check: is anything actually served at that hostname?
-      const slug = (data.live_slug as string) ?? "";
+    let status = "pending_dns";
+    const slug = (data.live_slug as string) ?? "";
+    const hostedDomainRef = this.d.collection("hosted_domains").doc(hostedDomainDocId(domain));
+    if (verified && slug) {
+      await hostedDomainRef.set({ hostname: domain, owner_id: this.user.uid, project_id: projectId, slug, status: "verifying", verification_token: token, updated_at: nowTs() }, { merge: true });
       try {
-        const probe = await fetch(slug ? `https://${domain}/s/${slug}/` : `https://${domain}/`, { redirect: "follow", signal: AbortSignal.timeout(8000) });
+        const probe = await fetch(`https://${domain}/`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
         if (probe.ok) status = "verified";
-        else detail = `DNS challenge passed, but ${domain} returned ${probe.status} for the project path.`;
+        else detail = `DNS challenge passed, but ${domain} returned HTTP ${probe.status}. Check that its CNAME points to the QORVYNA Cloudflare Tunnel.`;
       } catch {
-        detail = "DNS challenge passed, but nothing is being served at that hostname yet — attach the domain to the hosting platform too.";
+        detail = "DNS ownership passed, but the website is not reachable yet. Check the CNAME and Cloudflare proxy, then verify again.";
       }
+    } else if (verified && !slug) {
+      detail = "DNS ownership is verified. Publish the project first, then verify this domain again.";
     }
     await ref.set({ custom_domain_status: status, updated_at: nowTs() }, { merge: true });
+    if (status === "verified") await hostedDomainRef.set({ hostname: domain, owner_id: this.user.uid, project_id: projectId, slug, status: "active", updated_at: nowTs() }, { merge: true });
+    else await hostedDomainRef.set({ hostname: domain, owner_id: this.user.uid, project_id: projectId, slug: slug || null, status: "pending", updated_at: nowTs() }, { merge: true });
     const urls = readStoredUrls(data, projectId).map((item) =>
       item.kind === "custom" && item.hostname === domain
         ? {
@@ -902,7 +926,7 @@ export async function stagePublishedFiles(siteRef: FirebaseFirestore.DocumentRef
 }
 
 export function publicUrl(slug: string): string {
-  return `${siteOrigin()}/s/${slug}`;
+  return projectPublicUrl(slug);
 }
 
 function formatBytes(bytes: number): string {

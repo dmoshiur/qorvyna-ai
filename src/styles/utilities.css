@@ -45,6 +45,41 @@
 
 .row-in { animation: fade-in 160ms ease-out both; }
 
+/* Small, staggered entrances make the template galleries feel intentional
+   without keeping anything in motion after the content has settled. */
+.theme-template-card,
+.automation-template-card {
+  animation: template-arrive 360ms cubic-bezier(.2,.75,.25,1) both;
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+.theme-template-card { border-color: color-mix(in srgb, var(--template-accent) 20%, var(--border)); }
+.theme-template-card:hover,
+.automation-template-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--template-accent, var(--primary)) 62%, var(--border));
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--template-accent, var(--primary)) 12%, transparent);
+}
+.theme-template-card.is-selected {
+  border-color: var(--template-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--template-accent) 36%, transparent), 0 10px 28px color-mix(in srgb, var(--template-accent) 12%, transparent);
+}
+.theme-template-card:focus-visible,
+.automation-template-card:focus-visible {
+  outline: 2px solid var(--template-accent, var(--primary));
+  outline-offset: 3px;
+}
+.theme-template-icon,
+.automation-template-icon { transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease, transform 180ms ease; }
+.theme-template-card:hover .theme-template-icon,
+.automation-template-card:hover .automation-template-icon {
+  transform: scale(1.06);
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+}
+@keyframes template-arrive {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* A live status dot pulses only while something is genuinely live. */
 .pulse-dot { animation: pulse-dot 2.4s ease-in-out infinite; }
 @keyframes pulse-dot {
@@ -53,7 +88,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fade-in, .msg-in, .menu-pop, .modal-pop, .row-in, .pulse-dot, .spin {
+  .fade-in, .msg-in, .menu-pop, .modal-pop, .row-in, .pulse-dot, .spin,
+  .theme-template-card, .automation-template-card {
     animation: none !important;
+    transition: none !important;
   }
 }

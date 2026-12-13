@@ -7,7 +7,7 @@
 // =============================================================================
 
 import "server-only";
-import { Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "@/lib/server/timestamp";
 import { nowTs, type Db } from "@/lib/firebase/admin";
 import type { SessionUser } from "@/lib/firebase/session";
 import { RpcError } from "@/lib/server/errors";

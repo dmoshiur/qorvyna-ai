@@ -1,6 +1,6 @@
 import "server-only";
 import crypto from "node:crypto";
-import { Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "@/lib/server/timestamp";
 import { adminAuth, nowTs, type Db } from "@/lib/firebase/admin";
 import type { SessionUser } from "@/lib/firebase/session";
 import { RpcError } from "@/lib/server/errors";

@@ -489,7 +489,7 @@ describe("the wiring that makes it real", () => {
 
   it("a conversation-mode request for real work is parked for approval, not sent to the model", () => {
     const handoff = client.indexOf("if (handoffReason) {");
-    const stream = client.indexOf("await streamMessage(message, { attachments: pending, imageStoragePath: attachedImage?.storagePath ?? null, intent, turnId, audioAssetId, ...flow });", handoff);
+    const stream = client.indexOf("await streamMessage(message, { attachments: pending", handoff);
     expect(handoff).toBeGreaterThan(0);
     expect(stream).toBeGreaterThan(handoff);
     expect(client.slice(handoff, stream)).toMatch(/setHandoff\(\{[^}]*reason: handoffReason[^}]*\}\);\s*return;/);
@@ -569,7 +569,7 @@ afterEach(() => {
 let counter = 0;
 async function post(body: Record<string, unknown>) {
   const res = await POST(new NextRequest("http://localhost:3000/api/ai", {
-    method: "POST", headers: { Authorization: "Bearer aaa.bbb.ccc", "Content-Type": "application/json" },
+    method: "POST", headers: { Cookie: "__session=test-session", Origin: "http://localhost:3000", "Content-Type": "application/json" },
     body: JSON.stringify({ action: "chat", stream: false, request_id: `exec-${++counter}`, ...body }),
   }));
   return { status: res.status, json: (await res.json()) as Record<string, unknown> };
@@ -591,10 +591,11 @@ describe("/api/ai never answers executable Agent work with words", () => {
     });
   }
 
-  it("Agent mode still answers a question as a question", async () => {
+  it("Agent mode fails closed when Arena is not configured", async () => {
     const res = await post({ mode: "agent", message: "How does publishing work here?" });
-    expect(res.status).toBe(200);
-    expect(res.json.reply).toBe("MODEL-REPLY");
+    expect(res.status).toBe(503);
+    expect(res.json.error).toBe("CODING_MODEL_NOT_CONFIGURED");
+    expect(completions()).toHaveLength(0);
   });
 
   it("a chat answer about project work tells the model that nothing is being changed", async () => {

@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { getSessionUser } from "@/lib/firebase/session";
 import { isOwnedChatAudioPath } from "@/lib/ai/audio";
@@ -59,7 +58,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (!deleted) return NextResponse.json({ error: "AUDIO_DELETE_FAILED" }, { status: 502 });
   if (typeof data.conversation_id === "string" && typeof data.message_id === "string") {
     await db.collection("conversations").doc(data.conversation_id).collection("messages").doc(data.message_id)
-      .update({ "metadata.audio_asset_id": FieldValue.delete() }).catch(() => {});
+      .update({ "metadata.audio_asset_id": { __qorvynaDeleteField: true } }).catch(() => {});
   }
   await ref.delete();
   return NextResponse.json({ deleted: true }, { headers: { "Cache-Control": "private, no-store" } });

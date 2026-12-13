@@ -31,6 +31,12 @@ const ProviderAccounts = lazy(() =>
 const AiUsagePanel = lazy(() =>
   import("@/components/admin/ai-usage-panel").then((m) => ({ default: m.AiUsagePanel })),
 );
+const RagGraphPanel = lazy(() =>
+  import("@/components/admin/rag-graph-panel").then((m) => ({ default: m.RagGraphPanel })),
+);
+const TokenOptimizationPanel = lazy(() =>
+  import("@/components/admin/token-optimization-panel").then((m) => ({ default: m.TokenOptimizationPanel })),
+);
 const AppReleaseSettings = lazy(() =>
   import("@/components/admin/app-release-settings").then((m) => ({ default: m.AppReleaseSettings })),
 );
@@ -46,6 +52,8 @@ const TABS = [
   { id: "sandbox", label: "Sandbox" },
   { id: "updates", label: "Phone & Updates" },
   { id: "usage", label: "Usage" },
+  { id: "graph", label: "Knowledge graph" },
+  { id: "tokens", label: "Token optimizer" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -83,6 +91,8 @@ export function AiConfigTabs({ initialTab = "overview" }: { initialTab?: TabId }
         {tab === "sandbox" ? <DaytonaAdminConnection /> : null}
         {tab === "updates" ? <AppReleaseSettings /> : null}
         {tab === "usage" ? <AiUsagePanel /> : null}
+        {tab === "graph" ? <RagGraphPanel /> : null}
+        {tab === "tokens" ? <TokenOptimizationPanel /> : null}
       </Suspense>
     </div>
   );

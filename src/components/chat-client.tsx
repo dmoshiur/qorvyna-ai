@@ -33,7 +33,7 @@ import {
   primeSpeech, readAutoSpeakPreference, speakMarkdown, speechTextFromMarkdown, stopSpeech, writeAutoSpeakPreference,
 } from "@/lib/chat-speech";
 import { fbAuth, firebaseBrowserConfigured, waitForAuthUser } from "@/lib/firebase/client";
-import { mintSessionCookie, optionalAuthHeaders, rpc, RpcCallError } from "@/lib/client/api";
+import { mintSessionCookie, optionalAuthHeaders, rpc, RpcCallError, uploadOwnedChatMedia } from "@/lib/client/api";
 import { findRepoUrl } from "@/lib/repo-url";
 import { dedupeProjectChoices, formatProjectUpdated, type ProjectChoice } from "@/lib/projects/choices";
 import { useAuthLifecycle } from "@/components/auth/auth-provider";
@@ -44,7 +44,8 @@ import { loadModelPool } from "@/components/model-picker";
 import { QorvynaMark } from "@/components/logo";
 import { useToast } from "@/components/toast";
 import { ServerProblem } from "@/components/server-problem";
-import { ConfirmModal } from "@/components/modal";
+import { ConfirmModal, Modal } from "@/components/modal";
+import { McpConnectorsPanel } from "@/components/mcp/mcp-connectors-panel";
 import { GithubConnection } from "@/components/github-connection";
 import { classifyGatewayResponse, classifyRequestException, failureCopy, withRequestReference, type ApiFailure } from "@/lib/api-errors";
 import { useI18n } from "@/lib/i18n/client";
@@ -109,6 +110,7 @@ import { BuildRunError, streamBuildRun } from "@/lib/client/build-runner";
 import { BuildStatusCard } from "@/components/build/build-progress";
 import { DeploySuccessPopup } from "@/components/build/deploy-card";
 import { toRunSnapshot, type BuildRun } from "@/lib/deploy/stages";
+import { redactLocalRuntimeDetails } from "@/lib/deploy/format";
 import { planOrchestrator } from "@/lib/ai/router";
 import type { AgentStageId, PipelineAnalytics } from "@/lib/ai/pipeline";
 import { LiveConversation } from "@/components/voice/live-conversation";
@@ -145,6 +147,8 @@ const MAX_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_BYTES = 1024 * 1024;
 const TEXT_FILE = /(?:^|\.)(?:txt|md|mdx|json|jsonc|js|jsx|mjs|cjs|ts|tsx|py|html?|css|scss|sass|less|vue|svelte|sql|graphql|ya?ml|toml|xml|env|sh|bash|go|rs|java|kt|php|rb|swift|dart|c|h|cc|cpp|cs|csv|log)$/i;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const CHAT_MEDIA_TYPES = new Set([...IMAGE_TYPES, "audio/aac", "audio/flac", "audio/mp4", "audio/mpeg", "audio/ogg", "audio/opus", "audio/wav", "audio/webm", "audio/3gpp", "video/mp4", "video/webm", "video/quicktime", "video/x-matroska"]);
+const IMAGE_EDIT_FOLLOWUP = /\b(?:edit|modify|change|adjust|add|remove|replace|background|make it|make the|turn it|more realistic|photorealistic|real dog|different style|different background)\b/i;
 /** Unsent composer text, kept per conversation for this tab. */
 const DRAFT_PREFIX = "matrix.chat.draft:";
 
@@ -154,8 +158,8 @@ function timeLabelOf(iso: string | undefined): string {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-const CONNECT_TIMEOUT_MS = 25_000;
-const STREAM_IDLE_TIMEOUT_MS = 45_000;
+const CONNECT_TIMEOUT_MS = 60_000;
+const STREAM_IDLE_TIMEOUT_MS = 300_000;
 
 /** Formats a browser can open inline; the rest are download-only. */
 const OPENABLE: ExportFormat[] = ["pdf", "markdown", "txt", "json", "csv"];
@@ -299,7 +303,7 @@ export function ChatClient({
   const [convId, setConvId] = useState<string | null>(initialConvId);
   const [title, setTitle] = useState(initialTitle);
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
-  const [pendingImage, setPendingImage] = useState<{ name: string; storagePath: string; previewUrl: string; size: number } | null>(null);
+  const [pendingImage, setPendingImage] = useState<{ name: string; storagePath: string; previewUrl: string; size: number; mimeType: string } | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -343,6 +347,13 @@ export function ChatClient({
   const [modeHint, setModeHint] = useState<ChatMode | null>(null);
   const [webSearch, setWebSearch] = useState(false);
   const [codeHint, setCodeHint] = useState(false);
+  const [musicMode, setMusicMode] = useState(false);
+  const [mcpKnowledge, setMcpKnowledge] = useState(false);
+  const [mcpPanelOpen, setMcpPanelOpen] = useState(false);
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get("mcp");
+    if (result?.startsWith("activepieces-")) setMcpPanelOpen(true);
+  }, []);
 
   // --- run state ----------------------------------------------------------
   const [streaming, setStreaming] = useState(false);
@@ -457,7 +468,7 @@ export function ChatClient({
 
   // --- speech: QORVYNA reading an answer aloud --------------------------------
   const [liveOpen, setLiveOpen] = useState(false);
-  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [autoSpeak, setAutoSpeak] = useState(false);
   const [speechLoading, setSpeechLoading] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
@@ -531,7 +542,7 @@ export function ChatClient({
   const messagesRef = useRef<ChatMessage[]>(initialMessages);
   const lastAttachmentsRef = useRef<PendingAttachment[]>([]);
   const lastImagePathRef = useRef<string | null>(null);
-  const autoSpeakRef = useRef(true);
+  const autoSpeakRef = useRef(false);
   const localeRef = useRef(locale);
   /** Built artifacts, kept so Open/Save never rebuilds twice. */
   const builtRef = useRef<Map<string, BuiltArtifact>>(new Map());
@@ -549,7 +560,7 @@ export function ChatClient({
   useEffect(() => { messagesRef.current = messages; }, [messages]);
 
   useEffect(() => {
-    const preferred = readAutoSpeakPreference(true);
+    const preferred = readAutoSpeakPreference(false);
     setAutoSpeak(preferred);
     autoSpeakRef.current = preferred;
   }, []);
@@ -949,12 +960,12 @@ export function ChatClient({
     toast("Image saved");
   }
 
-  function requestArtifactFromIntent(key: string, intent: IntentResult, reply: string) {
+  function requestArtifactFromIntent(key: string, intent: IntentResult, reply: string, durationMs?: number) {
     if (!intent.artifactRequested || intent.suppressExport) return;
     if (intent.artifact === "IMAGE") {
       // The image itself arrives with the reply; mark the artifact ready.
       updateArtifact(key, (current) =>
-        completeArtifact(beginArtifact(requestArtifact(current, { type: "IMAGE", title: "QORVYNA image" })), "qorvyna-image.png"),
+        completeArtifact(beginArtifact(requestArtifact(current, { type: "IMAGE", title: "QORVYNA image" })), "qorvyna-image.png", durationMs),
       );
       return;
     }
@@ -1452,6 +1463,7 @@ export function ChatClient({
       regenerate?: boolean;
       attachments?: PendingAttachment[];
       imageStoragePath?: string | null;
+      imagePrompt?: string;
       intent?: IntentResult;
       turnId?: string;
       audioAssetId?: string | null;
@@ -1467,14 +1479,16 @@ export function ChatClient({
 
     // --- intent detection → capability selection -------------------------
     const intent = opts.intent ?? detectIntent(message, { mode, codeCapability: codeHint, agentMode: mode === "agent" });
-    // When an image is attached, we are analysing an uploaded image — never generating one.
-    const capability = imageStoragePath ? "chat" : selectCapability(intent, mode);
+    // An explicitly classified edit follow-up plus its attached reference is
+    // an image-generation turn; ordinary image attachments stay in chat for analysis.
+    const capability = imageStoragePath && opts.imagePrompt ? "image" : imageStoragePath ? "chat" : selectCapability(intent, mode);
     const messageMode = effectiveMode(intent, mode);
-    const isImage = !imageStoragePath && capability === "image";
+    const isImage = capability === "image";
+    const isMusic = capability === "music";
     const isOrchestrator = capability === "orchestrate";
     const isAgentRun = capability === "agent";
     // Plain chat keeps no execution trace at all: no activity, no analytics.
-    const trackExecution = isAgentRun || isImage || isOrchestrator || demoMode;
+    const trackExecution = isAgentRun || isImage || isMusic || isOrchestrator || demoMode;
 
     setFailure(null);
     setNotice(null);
@@ -1485,7 +1499,7 @@ export function ChatClient({
     setLiveSteps([]);
     setActiveProvider(null);
     setActiveTier(null);
-    if (isImage) imagePromptRef.current = message;
+    if (isImage) imagePromptRef.current = opts.imagePrompt ?? message;
     const startedAt = Date.now();
     setActiveStartedAt(startedAt);
     setActiveModel(lastModel);
@@ -1503,7 +1517,7 @@ export function ChatClient({
     }
     setExecution(
       trackExecution
-        ? startExecution(emptyExecution(), isAgentRun ? "Agent initialized" : isImage ? "Image generation started" : "Connecting")
+        ? startExecution(emptyExecution(), isAgentRun ? "Agent initialized" : isImage ? "Image generation started" : isMusic ? "Local music generation started" : "Connecting")
         : emptyExecution(),
     );
     stopSpeech();
@@ -1598,19 +1612,17 @@ export function ChatClient({
       // An artifact the user explicitly asked for is built once the reply lands.
       if (key && !isImage) requestArtifactFromIntent(key, intent, text);
       if (key && isImage && streamMetadata.image_data_url) {
-        updateArtifact(key, (current) =>
-          completeArtifact(beginArtifact(requestArtifact(current, { type: "IMAGE", title: "QORVYNA image" })), "qorvyna-image.png"),
-        );
+        requestArtifactFromIntent(key, intent, text, Date.now() - startedAt);
       }
     };
 
     try {
       // Creating a sandbox can take longer than the first-byte budget for a
       // normal streaming chat; the response is a non-streamed tool result.
-      armIdleTimer(isAgentRun || requestsSandboxExecution(message) ? 180_000 : CONNECT_TIMEOUT_MS, controller);
+      armIdleTimer(isMusic ? 900_000 : isAgentRun || requestsSandboxExecution(message) ? 900_000 : CONNECT_TIMEOUT_MS, controller);
       const requestBody = JSON.stringify({
-        action: isImage ? "image" : isOrchestrator ? "orchestrate" : "chat",
-        stream: !isImage && !isOrchestrator && messageMode !== "agent",
+        action: isImage ? "image" : isMusic ? "music" : isOrchestrator ? "orchestrate" : "chat",
+        stream: !isImage && !isMusic && !isOrchestrator && messageMode !== "agent",
         conversation_id: convIdRef.current,
         project_id: agentProjectId,
         is_temporary: isTemporary,
@@ -1620,9 +1632,14 @@ export function ChatClient({
         study_level: studyLevel,
         explain_style: explainStyle,
         message,
+        mcp_knowledge: mcpKnowledge,
+        image_prompt: isImage ? opts.imagePrompt : undefined,
+        music_prompt: isMusic ? message : undefined,
         task_context: opts.taskContext ?? undefined,
         audio_asset_id: opts.audioAssetId ?? undefined,
         image_storage_path: imageStoragePath ?? undefined,
+        image_name: imageStoragePath ? pendingImage?.name : undefined,
+        image_mime_type: imageStoragePath ? pendingImage?.mimeType : undefined,
         attachments: sentAttachments.map(({ name, content, type }) => ({ name, content, type })),
         language: locale,
         regenerate: opts.regenerate === true,
@@ -1684,6 +1701,7 @@ export function ChatClient({
           sandbox_agent_command?: string;
           storage_degraded?: boolean;
           image?: { data_url?: string };
+          music?: { asset_id?: string; mime_type?: string; filename?: string };
           analytics?: PipelineAnalytics;
           tasks?: Array<{ id: string; title: string; error?: string; image_data_url?: string }>;
           message_id?: string;
@@ -1708,6 +1726,20 @@ export function ChatClient({
           streamMetadata.provider = data.provider ?? "together";
           commit(data.reply || "Image ready.");
           if (trackExecution) setExecution((current) => finishExecution(advanceExecution(current, { event: { at: Date.now(), type: "complete", message: "Response ready" } }), "complete"));
+          setStreamStatus("complete");
+          return;
+        }
+
+        if (data.music?.asset_id) {
+          streamMetadata.mode = "general";
+          streamMetadata.music_asset_id = data.music.asset_id;
+          streamMetadata.music_mime_type = data.music.mime_type ?? "audio/mpeg";
+          streamMetadata.music_filename = data.music.filename ?? "qorvyna-song.mp3";
+          streamMetadata.provider = "ACE-Step 1.5 · local CPU";
+          streamMetadata.model = "ACE-Step 1.5";
+          if (data.steps?.length) { streamMetadata.steps = data.steps; setLiveSteps(data.steps); }
+          commit(data.reply || "Music ready.");
+          if (trackExecution) setExecution((current) => finishExecution(advanceExecution(current, { event: { at: Date.now(), type: "complete", message: "Music ready" } }), "complete"));
           setStreamStatus("complete");
           return;
         }
@@ -2016,6 +2048,7 @@ export function ChatClient({
     const fromComposer = !messageOverride && !existing;
     const pending = existing ? existing.attachments : fromComposer ? attachments : [];
     const attachedImage = fromComposer ? pendingImage : null;
+    const chatMediaPath = attachedImage?.storagePath ?? (turn.resend ? lastImagePathRef.current : null);
     const audioAssetId = turn.voice?.assetId ?? null;
     // Edit & resend / Retry: the prompt is already stored — never store it twice —
     // and the answer under it is replaced in place rather than duplicated.
@@ -2025,7 +2058,13 @@ export function ChatClient({
     const buildFlow = { reuseUser, audioAssetId };
     let message =
       (messageOverride ?? input).trim() ||
-      (attachedImage ? "Analyse this attached image clearly and thoroughly." : pending.length ? "Review these attached files and help me with them." : "");
+      (attachedImage
+        ? attachedImage.mimeType.startsWith("audio/")
+          ? "Transcribe this attached audio and summarize its key points."
+          : attachedImage.mimeType.startsWith("video/")
+            ? "Analyze this video: summarize the visible scene and any spoken audio."
+            : "Analyze this attached image clearly and thoroughly."
+        : pending.length ? "Review these attached files and help me with them." : "");
     // One request at a time: a fast Enter + click can never send twice.
     // A voice turn is exempt from the recorder check — its audio was already
     // stopped before it reached here (see voice-dispatch.ts).
@@ -2062,13 +2101,21 @@ export function ChatClient({
     // A new message supersedes a request that was waiting for approval.
     if (handoff && handoff.turnId !== existing?.turnId) dismissHandoff();
     lastAttachmentsRef.current = pending;
-    lastImagePathRef.current = attachedImage?.storagePath ?? null;
+    lastImagePathRef.current = chatMediaPath;
 
     // --- intent detection happens on the user's own words -----------------
+    const priorImageIndex = [...messagesRef.current].map((item, index) => ({ item, index }))
+      .reverse().find(({ item }) => item.role === "assistant" && Boolean(item.metadata?.image_data_url))?.index ?? -1;
+    const previousImagePrompt = priorImageIndex >= 0
+      ? [...messagesRef.current.slice(0, priorImageIndex)].reverse().find((item) => item.role === "user")?.content.trim()
+      : undefined;
+    const imageEditFollowup = Boolean(previousImagePrompt && IMAGE_EDIT_FOLLOWUP.test(rawMessage));
     const intent = detectIntent(rawMessage, {
       mode,
       codeCapability: codeHint || mode === "code",
       agentMode: mode === "agent",
+      musicCapability: musicMode,
+      imageCapability: imageEditFollowup,
     });
     const turnId = existing?.turnId ?? crypto.randomUUID();
     lastTurnRef.current = { turnId, stored: reuseUser, audioAssetId };
@@ -2109,7 +2156,8 @@ export function ChatClient({
     if (mode === "orchestrator") setGraphNodes(planOrchestrator(rawMessage).map((task) => ({ id: task.id, title: task.title, status: "running" as const })));
     // The user already chose a conversation answer for this request.
     if (turn.chatOnly) {
-      await streamMessage(message, { attachments: pending, imageStoragePath: null, intent, turnId, audioAssetId, ...flow });
+      await streamMessage(message, { attachments: pending, imageStoragePath: null, intent, turnId, audioAssetId,
+        ...(imageEditFollowup ? { imagePrompt: `${previousImagePrompt}\n\nApply these requested changes: ${rawMessage}` } : {}), ...flow });
       return;
     }
 
@@ -2169,12 +2217,12 @@ export function ChatClient({
           answer: rawMessage,
         }].slice(-10) };
       if (context.state === "CONVERSATION") agentTaskRef.current = null;
-      await streamMessage(message, { attachments: pending, imageStoragePath: attachedImage?.storagePath ?? null, intent, turnId, audioAssetId, ...flow, taskContext: context });
+      await streamMessage(message, { attachments: pending, imageStoragePath: chatMediaPath, intent, turnId, audioAssetId, ...flow, taskContext: context });
       return;
     }
     if (mode === "agent" && requestsClarificationFirst(rawMessage)) {
       const task: PendingAgentTask = { originalRequest: rawMessage, clarifications: [], state: "CLARIFICATION_REQUIRED", projectId: agentProjectId };
-      await streamMessage(message, { attachments: pending, imageStoragePath: attachedImage?.storagePath ?? null, intent, turnId, audioAssetId, ...flow, taskContext: task });
+      await streamMessage(message, { attachments: pending, imageStoragePath: chatMediaPath, intent, turnId, audioAssetId, ...flow, taskContext: task });
       return;
     }
     const buildIntent = detectBuildIntent(rawMessage, {
@@ -2194,7 +2242,7 @@ export function ChatClient({
       : null;
     if (buildIntent.needsClarification && !handoffReason) {
       setNotice(buildIntent.clarification ?? "Describe what to build and I will create, validate and (if you ask) publish it.");
-      await streamMessage(message, { attachments: pending, imageStoragePath: attachedImage?.storagePath ?? null, intent, turnId, audioAssetId, ...flow,
+      await streamMessage(message, { attachments: pending, imageStoragePath: chatMediaPath, intent, turnId, audioAssetId, ...flow,
         taskContext: mode === "agent" ? { originalRequest: rawMessage, clarifications: [], state: "CLARIFICATION_REQUIRED", projectId: agentProjectId } : null });
       return;
     }
@@ -2231,7 +2279,8 @@ export function ChatClient({
         return;
       }
     }
-    await streamMessage(message, { attachments: pending, imageStoragePath: attachedImage?.storagePath ?? null, intent, turnId, audioAssetId, ...flow });
+    await streamMessage(message, { attachments: pending, imageStoragePath: chatMediaPath, intent, turnId, audioAssetId,
+      ...(imageEditFollowup ? { imagePrompt: `${previousImagePrompt}\n\nApply these requested changes: ${rawMessage}` } : {}), ...flow });
   }
 
   function openCreateGithubRepoFromAi() {
@@ -2815,10 +2864,23 @@ export function ChatClient({
     const have = new Set(attachments.map((item) => item.name));
     const accepted: PendingAttachment[] = [];
     const problems: string[] = [];
+    let imageQueued = Boolean(pendingImage);
     for (const file of files) {
-      if (IMAGE_TYPES.includes(file.type) || file.type.startsWith("image/")) {
-        // The models QORVYNA runs read text only; nothing is uploaded.
-        problems.push(`${file.name}: images can't be read yet — describe it or paste the text it contains.`);
+      if (file.type.startsWith("image/") || file.type.startsWith("audio/") || file.type.startsWith("video/")) {
+        if (!CHAT_MEDIA_TYPES.has(file.type)) { problems.push(`${file.name}: use PNG, JPEG, WebP, MP3, WAV, M4A, OGG, WebM, MP4, MOV or MKV media.`); continue; }
+        if (file.size <= 0 || file.size > 40 * 1024 * 1024) { problems.push(`${file.name}: media files must be 40 MB or smaller.`); continue; }
+        if (imageQueued) { problems.push("Remove the current media before attaching another file."); continue; }
+        imageQueued = true;
+        setUploadingImage(true);
+        try {
+          const uploaded = await uploadOwnedChatMedia(file);
+          setPendingImage({ name: uploaded.name, storagePath: uploaded.id, previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : "", size: file.size, mimeType: uploaded.mimeType });
+        } catch (error) {
+          const code = error instanceof RpcCallError ? error.code : "UPLOAD_FAILED";
+          problems.push(`${file.name}: upload failed (${code}).`);
+        } finally {
+          setUploadingImage(false);
+        }
         continue;
       }
       if (!TEXT_FILE.test(file.name) && !/^(?:Dockerfile|Makefile)$/i.test(file.name)) {
@@ -2852,17 +2914,18 @@ export function ChatClient({
   const actionRegistry = (index: number, message: ChatMessage, signals: ContentSignals, intent: IntentResult, artifact: ArtifactState) => {
     const key = messageKey(message, index);
     const title = firstHeading(message.content, "QORVYNA response");
+    const safeAssistantText = redactLocalRuntimeDetails(message.content);
     const canRun = Boolean(agentFiles.length || agentProjectId);
     const isLatest = index === latestAssistantIndex;
     // A reply that records real execution (a build, a deployment, a pending
     // task) is history, not a draft: it is never regenerated over.
     const executionRecord = Boolean(message.metadata?.build || message.metadata?.deployment || message.metadata?.agent_task);
     const handlers: Partial<Record<ResponseActionId, () => void>> = {
-      copy: () => copyMessage(message.content),
+      copy: () => copyMessage(safeAssistantText),
       regenerate: () => regenerate(),
       copyCode: () => {
-        const block = message.content.match(/```[^\n]*\n([\s\S]*?)```/);
-        copyMessage(block ? block[1].trim() : message.content);
+        const block = safeAssistantText.match(/```[^\n]*\n([\s\S]*?)```/);
+        copyMessage(block ? block[1].trim() : safeAssistantText);
       },
       run: () => setWorkspaceOpen(true),
       explain: () => askFollowUp("Explain the code above step by step, then list what could go wrong."),
@@ -2878,7 +2941,7 @@ export function ChatClient({
       sources: () => askFollowUp("List the sources and evidence behind that answer, and mark anything you could not verify."),
       export: () => setExportPickerKey((current) => (current === key ? null : key)),
       open: () => artifact.format && void openBuilt(key, message.content, title, artifact.format),
-      copyJson: () => copyMessage(extractJson(message.content) ?? message.content),
+      copyJson: () => copyMessage(redactLocalRuntimeDetails(extractJson(message.content) ?? message.content)),
       listen: () => listenTo(key, message.content, index === latestAssistantIndex),
       workspace: () => setWorkspaceOpen(true),
       report: () => router.push("/report"),
@@ -2966,6 +3029,7 @@ export function ChatClient({
   const latestUserIndex = useMemo(() => lastIndexOfRole(messages, "user"), [messages]);
   const latestSignals = latestAssistantIndex >= 0 ? signalsByIndex[latestAssistantIndex] : null;
   const imageRun = streaming && runIntent.intent === "IMAGE_GENERATION";
+  const musicRun = streaming && runIntent.intent === "MUSIC_GENERATION";
 
   /** One conversation row. Chat and Agent render every message through this. */
   const renderRow = (message: ChatMessage, index: number): ReactNode => {
@@ -3049,7 +3113,7 @@ export function ChatClient({
               if (message.metadata?.image_data_url) saveDataUrl(message.metadata.image_data_url, `qorvyna-image-${key.slice(-6)}.png`);
               else if (format) void downloadBuilt(key, message.content, firstHeading(message.content, "QORVYNA response"), format);
             }}
-            onCopyArtifact={() => copyMessage(extractJson(message.content) ?? message.content)}
+            onCopyArtifact={() => copyMessage(redactLocalRuntimeDetails(extractJson(message.content) ?? message.content))}
             onOpenWorkspace={() => {
               if (message.metadata?.artifacts?.length) {
                 setAgentFiles(message.metadata.artifacts);
@@ -3203,7 +3267,7 @@ export function ChatClient({
           onTouchStart={chatScroll.onTouchStart} onTouchMove={chatScroll.onTouchMove}
           onKeyDown={chatScroll.onKeyDown} onPointerDown={chatScroll.onPointerDown} onPointerUp={chatScroll.onPointerUp}
           className="chat-viewport h-full overflow-y-auto px-0.5 pb-2 pt-4 sm:px-2" tabIndex={0} aria-label="Conversation">
-          <div ref={scrollContentRef} className="mx-auto w-full max-w-3xl space-y-6">
+          <div ref={scrollContentRef} className="mx-auto w-full max-w-none space-y-6">
             {hasMoreHistory && messages.length > 0 ? (
               <div className="flex justify-center pb-1">
                 <button
@@ -3285,10 +3349,15 @@ export function ChatClient({
                       {imageRun ? (
                         <ArtifactCard
                           state={beginArtifact(requestArtifact(emptyArtifactState(), { type: "IMAGE", title: "QORVYNA image" }))}
-                          provider="together"
                         />
                       ) : null}
-                      {buildRun ? null : (
+                      {musicRun ? (
+                        <p className="mb-2 inline-flex items-center gap-2 rounded-full border border-border bg-surface-2/80 px-3 py-1.5 text-xs text-ink-2" role="status">
+                          <span className="h-2 w-2 animate-pulse rounded-full bg-accent" aria-hidden="true" />
+                          Generating music on this PC. CPU generation may take a few minutes.
+                        </p>
+                      ) : null}
+                      {buildRun || imageRun || musicRun ? null : (
                         <ResponseProgress
                           mode={runMode}
                           streamStatus={streamStatus}
@@ -3433,7 +3502,7 @@ export function ChatClient({
       </div>
 
       <div className="shrink-0 pb-2 pt-2 lg:pb-3">
-        <div className="mx-auto w-full max-w-3xl">
+        <div className="mx-auto w-full max-w-none">
           {notice ? (
             <p className="mb-2 flex items-start justify-between gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[13px] leading-relaxed text-ink-2" role="status">
               <span className="min-w-0">{notice}</span>
@@ -3490,7 +3559,7 @@ export function ChatClient({
         <ChatComposer
           value={input}
           onChange={(value) => { setInput(value); if (composerError) setComposerError(null); }}
-          placeholder={modeMeta(mode).placeholder}
+          placeholder={musicMode ? "Describe a song to generate locally…" : modeMeta(mode).placeholder}
           textareaRef={textareaRef}
           fileInputRef={fileRef}
           sendLabel={t("chat.send")}
@@ -3526,12 +3595,26 @@ export function ChatClient({
           onToggleWebSearch={() => setWebSearch((value) => !value)}
           codeFocus={codeHint}
           onToggleCodeFocus={() => setCodeHint((value) => !value)}
+          musicMode={musicMode}
+          onToggleMusicMode={() => setMusicMode((value) => !value)}
+          mcpKnowledge={mcpKnowledge}
+          onToggleMcpKnowledge={() => setMcpKnowledge((value) => !value)}
+          onConnectApps={() => setMcpPanelOpen(true)}
         />
 
         <p className="composer-note mx-auto mt-1.5 hidden max-w-3xl px-1 text-center text-[11px] text-ink-3 sm:block">
           {mode === "agent" ? "Review files before preview or push" : "QORVYNA may make mistakes · verify important information"}
         </p>
       </div>
+
+      <Modal
+        open={mcpPanelOpen}
+        onClose={() => setMcpPanelOpen(false)}
+        title="Apps"
+        size="lg"
+      >
+        <McpConnectorsPanel />
+      </Modal>
 
       <ConfirmModal
         open={deleteTarget !== null}

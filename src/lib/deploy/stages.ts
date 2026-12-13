@@ -18,6 +18,7 @@
 
 import type { BuildCheck } from "@/lib/deploy/validate";
 import { normalizeStatus, type DeploymentStatus } from "@/lib/deploy/status";
+import { redactLocalRuntimeDetails } from "@/lib/deploy/format";
 
 export type BuildStageId = "plan" | "generate" | "install" | "build" | "validate" | "publish";
 
@@ -490,11 +491,14 @@ export type BuildRunCopy = {
 /** Chat-level copy: short, honest, and only "Published" when it is live. */
 export function buildRunCopy(run: BuildRun): BuildRunCopy {
   const progress = stageProgress(run);
-  const live = run.deployment?.status === "live" && run.deployment.url ? run.deployment.url : null;
+  const candidateLive = run.deployment?.status === "live" && run.deployment.url ? run.deployment.url : null;
+  const live = candidateLive && !/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(candidateLive) ? candidateLive : null;
   if (run.status === "succeeded" && live) {
     return { title: "Published successfully", detail: "Your project is live.", glyph: "✓", tone: "success", canOpenLive: true, liveUrl: live };
   }
   if (run.status === "succeeded") {
+    const local = run.previewUrl && /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?(?:\/|$)/i.test(run.previewUrl);
+    if (local) return { title: "Running on this PC", detail: "The private project runtime is healthy. Publish the website to get its public address.", glyph: "✓", tone: "success", canOpenLive: false, liveUrl: null };
     return {
       title: run.workspaceOnly ? "Files saved to workspace" : run.actions.build ? "Build completed" : "Validation completed",
       detail: run.workspaceOnly
@@ -526,7 +530,7 @@ export function buildRunCopy(run: BuildRun): BuildRunCopy {
     const failedPublish = progress.failedId === "publish" || run.deployment?.status === "failed";
     return {
       title: failedPublish ? "Publishing failed" : "Build failed",
-      detail: run.error?.message ?? "QORVYNA stopped before the deployment was live.",
+      detail: redactLocalRuntimeDetails(run.error?.message ?? "QORVYNA stopped before the deployment was live."),
       glyph: "✕",
       tone: "danger",
       canOpenLive: false,

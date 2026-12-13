@@ -16,15 +16,15 @@ import { isConfigured, logMissingFirebaseConfig } from "@/lib/env";
 import { adminDb, adminConfigured } from "@/lib/firebase/admin";
 
 export class NotConfiguredError extends Error {
-  readonly code = "FIREBASE_NOT_CONFIGURED" as const;
+  readonly code = "SUPABASE_NOT_CONFIGURED" as const;
   constructor() {
-    super("Firebase configuration is missing (NEXT_PUBLIC_FIREBASE_API_KEY / NEXT_PUBLIC_FIREBASE_PROJECT_ID / service account).");
+    super("Self-hosted Supabase configuration is missing.");
     this.name = "NotConfiguredError";
   }
 }
 
 export function isNotConfiguredError(err: unknown): err is NotConfiguredError {
-  return err instanceof NotConfiguredError || (typeof err === "object" && err !== null && (err as { code?: string }).code === "FIREBASE_NOT_CONFIGURED");
+  return err instanceof NotConfiguredError || (typeof err === "object" && err !== null && (err as { code?: string }).code === "SUPABASE_NOT_CONFIGURED");
 }
 
 /** Verified session user for server components, or null when signed out. */

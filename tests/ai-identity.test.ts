@@ -328,7 +328,7 @@ afterEach(() => {
 let requestCounter = 0;
 async function post(body: Record<string, unknown>) {
   const res = await POST(new NextRequest("http://localhost:3000/api/ai", {
-    method: "POST", headers: { Authorization: "Bearer aaa.bbb.ccc", "Content-Type": "application/json" },
+    method: "POST", headers: { Cookie: "__session=test-session", Origin: "http://localhost:3000", "Content-Type": "application/json" },
     body: JSON.stringify({ action: "chat", request_id: `identity-${++requestCounter}`, ...body }),
   }));
   const text = await res.text();

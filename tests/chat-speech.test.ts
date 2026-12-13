@@ -17,6 +17,10 @@ describe("speechTextFromMarkdown", () => {
   it("collapses lists into a single line", () => {
     expect(speechTextFromMarkdown("- one\n- two")).toBe("one two");
   });
+
+  it("removes emoji instead of reading emoji names aloud", () => {
+    expect(speechTextFromMarkdown("Hello 😊, QORVYNA! 🎉")).toBe("Hello, QORVYNA!");
+  });
 });
 
 describe("preferredSpeechLang", () => {

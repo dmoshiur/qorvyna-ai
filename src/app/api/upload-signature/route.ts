@@ -27,6 +27,7 @@ export async function POST(req: NextRequest) {
     body.kind === "identity" ? "identity-documents" :
     body.kind === "screenshot" ? "security-screenshots" :
     body.kind === "mirror" ? "mirror-frames" :
+    body.kind === "chat-attachment" ? "chat-attachments" :
     body.kind === "avatar" ? "avatars" :
     null;
   if (!kind) return NextResponse.json({ error: "KIND_INVALID" }, { status: 400 });

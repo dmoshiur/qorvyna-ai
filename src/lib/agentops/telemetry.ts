@@ -8,6 +8,7 @@
 // =============================================================================
 
 import crypto from "node:crypto";
+import { scrubSecrets } from "./governance";
 import type { ExecutionRecord, Span } from "./types";
 
 /** Stable 32-char hex trace id derived from a string seed. */
@@ -316,6 +317,69 @@ export function toOtlpJson(spans: Span[], serviceName = "qorvyna-agentops"): Otl
       },
     ],
   };
+}
+
+/** Push completed traces to an OpenTelemetry collector when explicitly configured.
+ * Set OTEL_EXPORTER_OTLP_TRACES_ENDPOINT to a full /v1/traces URL, or
+ * OTEL_EXPORTER_OTLP_ENDPOINT to a collector base URL. Export is opt-in. */
+export async function exportOtlpTrace(spans: Span[]): Promise<boolean> {
+  const traceEndpoint = process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim();
+  const baseEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
+  if (!traceEndpoint && !baseEndpoint) return false;
+
+  try {
+    const rawEndpoint = traceEndpoint || `${baseEndpoint!.replace(/\/$/, "")}/v1/traces`;
+    const endpoint = new URL(rawEndpoint);
+    if (endpoint.protocol !== "https:" && !(process.env.NODE_ENV !== "production" && endpoint.hostname === "localhost")) {
+      throw new Error("OTLP endpoint must use HTTPS");
+    }
+    if (endpoint.username || endpoint.password || endpoint.hash) throw new Error("OTLP endpoint contains unsupported URL credentials or fragment");
+
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    for (const entry of (process.env.OTEL_EXPORTER_OTLP_HEADERS ?? "").split(",")) {
+      const separator = entry.indexOf("=");
+      if (separator <= 0) continue;
+      const key = entry.slice(0, separator).trim();
+      const value = entry.slice(separator + 1).trim();
+      if (/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key) && !/[\r\n]/.test(value)) headers[key] = decodeURIComponent(value);
+    }
+
+    const payload = toOtlpJson(spans);
+    const privateAttributeKeys = new Set([
+      "agentops.user.id",
+      "agentops.conversation.id",
+      "agentops.sandbox.command",
+      "agentops.error.message",
+      "agentops.attempt.error",
+    ]);
+    for (const resourceSpan of payload.resourceSpans) {
+      for (const scopeSpan of resourceSpan.scopeSpans) {
+        for (const span of scopeSpan.spans) {
+          span.attributes = span.attributes.filter((attribute) => !privateAttributeKeys.has(attribute.key));
+          for (const attribute of span.attributes) {
+            if (attribute.value.stringValue) attribute.value.stringValue = scrubSecrets(attribute.value.stringValue);
+          }
+        }
+      }
+    }
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(5000),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      console.warn(`[QORVYNA AgentOps] OTLP export failed with HTTP ${response.status}`);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    const kind = error instanceof Error ? error.name.slice(0, 40) : "unknown error";
+    console.warn("[QORVYNA AgentOps] OTLP export unavailable:", kind);
+    return false;
+  }
 }
 
 /** Aggregate metrics across many executions for dashboards (real data only). */

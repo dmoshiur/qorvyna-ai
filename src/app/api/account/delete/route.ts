@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { getSessionUser } from "@/lib/firebase/session";
 import { nowTs } from "@/lib/firebase/admin";
-import { env } from "@/lib/env";
+import { verifyPasswordLogin } from "@/lib/server/supabase-auth";
 import { deleteUserAssets, deleteUserChatAudio } from "@/lib/server/cloudinary";
 import { mutationCsrfResponse } from "@/lib/server/request-security";
 
@@ -40,17 +40,11 @@ export async function POST(req: NextRequest) {
   if (body.confirm !== "DELETE") return NextResponse.json({ error: "CONFIRMATION_REQUIRED" }, { status: 400 });
   if (!body.password || !user.email) return NextResponse.json({ error: "REAUTH_REQUIRED" }, { status: 401 });
 
-  // Verify the password against Firebase Auth (server-side re-auth).
+  // Verify password against the self-hosted Supabase Auth service.
   try {
-    const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${env.firebasePublic.apiKey}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: user.email, password: body.password, returnSecureToken: false }),
-      signal: AbortSignal.timeout(8000),
-    });
-    const data = (await res.json().catch(() => ({}))) as { localId?: string; error?: { message?: string } };
-    if (!res.ok || data.localId !== user.uid) {
-      return NextResponse.json({ error: "REAUTH_FAILED", detail: data.error?.message ?? "" }, { status: 401 });
+    const reauthed = await verifyPasswordLogin(user.email, body.password);
+    if (reauthed.id !== user.uid) {
+      return NextResponse.json({ error: "REAUTH_FAILED" }, { status: 401 });
     }
   } catch {
     return NextResponse.json({ error: "REAUTH_UNAVAILABLE" }, { status: 503 });

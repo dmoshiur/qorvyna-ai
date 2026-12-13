@@ -4,6 +4,8 @@ import { hasAdminCode } from "@/lib/admin-rbac";
 import { permissionLabel } from "@/lib/roles";
 import { Card, EmptyState } from "@/components/ui";
 import { SystemPulse } from "@/components/admin/system-status";
+import { SiteAvailabilityToggle } from "@/components/admin/site-availability-toggle";
+import { FirestoreBackupPanel } from "@/components/admin/firestore-backup-panel";
 
 /**
  * Admin overview. Every number below is a live Firestore count for a
@@ -47,6 +49,8 @@ export async function OverviewTab({ codes }: { codes: string[] }) {
   return (
     <div className="space-y-5">
       <SystemPulse metrics={pulseMetrics} />
+      {codes.includes("system.settings") ? <SiteAvailabilityToggle /> : null}
+      {codes.includes("system.settings") ? <FirestoreBackupPanel /> : null}
 
       {visibleStats.length === 0 ? (
         <Card>

@@ -10,11 +10,10 @@
 
 import "server-only";
 import crypto from "node:crypto";
-import { Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "@/lib/server/timestamp";
 import { nowTs, type Db } from "@/lib/firebase/admin";
 import type { SessionUser } from "@/lib/firebase/session";
 import { RpcError } from "@/lib/server/rpc";
-import { env } from "@/lib/env";
 import { deviceCredentialHash, DEVICE_TOKEN_PREFIX, DEVICE_CREDENTIAL_TTL_MS } from "@/lib/firebase/device-session";
 
 export { RpcError };
@@ -33,7 +32,7 @@ function pairingSecret(): Buffer {
   // Optional dedicated secret; otherwise derive from server-only Firebase
   // credentials so no new mandatory env var is required.
   const explicit = process.env.PAIRING_HMAC_SECRET;
-  const base = explicit && explicit.trim() ? explicit.trim() : `${env.firebasePublic.projectId}:${process.env.FIREBASE_PRIVATE_KEY ?? process.env.FIREBASE_CLIENT_EMAIL ?? "matrix-pairing-fallback"}`;
+  const base = explicit && explicit.trim() ? explicit.trim() : `${process.env.NEXT_PUBLIC_SUPABASE_URL ?? "qorvyna"}:${process.env.PAIRING_HMAC_SECRET ?? process.env.PROVIDER_SECRET_KEY ?? "matrix-pairing-fallback"}`;
   return crypto.createHash("sha256").update(base).digest();
 }
 

@@ -10,13 +10,16 @@ import { TimeOfDayText } from "@/components/local-time";
 
 type Health = {
   ok: boolean;
-  firebase: string;
+  database: string;
   ai: string;
   aiProvider?: string;
   aiModel?: string;
   codingAi: string;
   codingProvider?: string;
   codingModel?: string;
+  agentAi: string;
+  agentProvider?: string;
+  agentModel?: string;
   imageAi: string;
   imageProvider?: string;
   imageModel?: string;
@@ -77,11 +80,16 @@ export function ProviderStatus() {
           health.imageAi === "online" ? `${health.imageProvider ?? "Provider"} connected` : "",
         ),
         rowFor(
-          "Agent runtime",
+          "Agent runtime (Arena)",
+          health.agentAi,
+          health.agentAi === "online" ? `${health.agentProvider ?? "Arena"} ${health.agentModel ?? ""}`.trim() : "",
+        ),
+        rowFor(
+          "Code runtime",
           health.codingAi,
           health.codingAi === "online" ? `${health.codingProvider ?? ""} ${health.codingModel ?? ""}`.trim() : "",
         ),
-        rowFor("Database", health.firebase, health.firebase === "reachable" ? "Healthy" : ""),
+        rowFor("Database", health.database, health.database === "reachable" ? "Healthy" : ""),
       ]
     : [];
 

@@ -452,7 +452,7 @@ export function ProjectWorkspace({
       }
       await load(project.id);
       if (result.run?.deployment?.status === "live" && result.run.deployment.url) {
-        setPopup({ url: result.run.deployment.url, files: result.run.fileCount });
+        setPopup({ url: absoluteUrl(result.run.deployment.url), files: result.run.fileCount });
       }
     } catch (err) {
       setMsg(friendly(err, "The build could not be started."));

@@ -11,7 +11,7 @@ import "server-only";
 import { adminDb, nowTs, type Db } from "@/lib/firebase/admin";
 import { fetchModelCatalog } from "@/lib/ai/model-catalog";
 import { QORVYNA_MODEL_BASE_URL } from "@/lib/ai/model";
-import { ensureAccounts } from "@/lib/ai/accounts";
+import { ensureAccounts, mainGatewayAccount } from "@/lib/ai/accounts";
 import { configuredModelEntries } from "@/lib/ai/configured-models";
 export { adminMainModelKey } from "@/lib/ai/configured-models";
 import { customRouteTargets } from "@/lib/server/provider-vault";
@@ -21,7 +21,7 @@ import {
   probeCloudflareCatalog,
   testCloudflareModel,
 } from "@/lib/ai/cloudflare";
-import { hostedProviderKey, routeForModel, type AIRouteTarget } from "@/lib/ai/config";
+import { hostedProviderKey, mainGatewayRoute, routeForModel, type AIRouteTarget } from "@/lib/ai/config";
 import {
   DEFAULT_MODEL_KEY,
   MODEL_REGISTRY,
@@ -548,6 +548,10 @@ export type ResolvedPool = {
 export type ResolvePoolOptions = {
   /** Classification of this specific turn (see ../routing-policy.ts). */
   intent?: RouteIntent;
+  /** Agent turns prefer low-latency execution routes over the general chat model. */
+  mode?: "agent" | "code" | "chat" | string;
+  /** Prefer the configured main gateway and fast remote models for low-effort turns. */
+  fast?: boolean;
   /** Human explanation for the classification, forwarded to the UI steps. */
   reason?: string;
   /** Builds must never substitute a model the user did not enable. */
@@ -557,9 +561,9 @@ export type ResolvePoolOptions = {
 /**
  * The models that may work on THIS request for this user.
  *
- * Automatic routing prefers GPT OSS 120B for all request classes, with
- * GPT OSS 20B and other available models as alternatives. Manual selection
- * is honoured and unavailable picks are reported.
+ * Automatic Chat routing follows the model registry. Agent mode returns early
+ * with only the local Ollama route and never uses a remote fallback. Manual
+ * provider picks apply to Chat, not Agent mode.
  *
  * Availability is always taken from `listModelStatus()` (live provider
  * catalog), so a model is only ever scheduled when it can really answer.
@@ -570,14 +574,48 @@ export async function resolvePool(
   override?: { auto?: boolean; enabled?: unknown } | null,
   options: ResolvePoolOptions = {},
 ): Promise<ResolvedPool> {
+  // Agent mode is pinned to the configured Arena main gateway only. Never
+  // blend local Ollama, per-user provider keys, or other providers into Agent
+  // runs; an unavailable Arena route is surfaced without fallback.
+  if (options.mode === "agent") {
+    await ensureAccounts(d);
+    const account = mainGatewayAccount();
+    const arena = account?.provider === "arena" ? mainGatewayRoute() : null;
+    return {
+      targets: arena ? [arena] : [],
+      auto: true,
+      skipped: [],
+      intent: options.intent ?? "conversation",
+      reason: arena ? "Agent mode uses the configured Arena AI gateway only." : "Agent mode requires an enabled Arena AI account marked as the main gateway; no fallback model is allowed.",
+      manual: false,
+      degraded: null,
+    };
+  }
   await ensureAccounts(d);
-  const configured = await configuredModelEntries(d);
-  const statuses = await listModelStatus({ db: d, configured });
   const preference: PoolPreference = override && (override.auto !== undefined || override.enabled !== undefined)
     ? { auto: override.auto !== false, enabled: sanitizeModelKeys(override.enabled) }
     : d && uid ? await getPoolPreference(d, uid) : { auto: true, enabled: [] };
   const manual = !preference.auto;
   const intent: RouteIntent = options.intent ?? "conversation";
+
+  // Normal Chat uses the fast, pooled GPT OSS 120B route directly. The model
+  // catalog and admin gateway are resolved for specialist/Agent turns and
+  // model-picker status, but doing those network/database lookups before every
+  // short greeting made a one-line answer wait on unrelated provider checks.
+  // Explicit model selections remain strict and continue through the full
+  // availability validation below.
+  if (options.mode === "general" && intent === "conversation" && !manual) {
+    const route = routeForModel(defaultModel());
+    if (route) {
+      return {
+        targets: [route], auto: true, skipped: [], intent,
+        reason: "Normal chat uses the pooled GPT OSS 120B route.", manual: false, degraded: null,
+      };
+    }
+  }
+
+  const configured = await configuredModelEntries(d);
+  const statuses = await listModelStatus({ db: d, configured });
   const available = new Map(statuses.map((model) => [model.key, model]));
   // Issue 8: the user's own enabled custom providers route their traffic first
   // (their key, their quota). Strictly user-scoped inside the vault.
@@ -618,8 +656,7 @@ export async function resolvePool(
     return { targets: targets.slice(0, MAX_ACTIVE_MODELS), auto: false, skipped, intent, reason: options.reason ?? "Manual model selection", manual, degraded };
   }
 
-  // Default to the primary model for all request classes. Cloudflare remains
-  // an eligible alternative, not an unmeasured latency-based preference.
+  // Start with the normal registry order for non-Agent modes.
   const orderedKeys = MODEL_REGISTRY
     .slice()
     .sort((a, b) => {
@@ -628,9 +665,7 @@ export async function resolvePool(
     })
     .map((spec) => spec.key);
   // The administrator's MAIN gateway (Admin → AI → Provider accounts →
-  // "Make main", e.g. Arena AI) leads automatic routing; the registry models
-  // stay behind it as fallback. When the main model exists but cannot serve
-  // right now, say so instead of failing silently.
+  // "Make main", e.g. Arena AI) leads automatic Chat routing.
   const mainEntry = configured.find((entry) => entry.status.is_default);
   const main = mainEntry?.route ?? null;
   if (main) targets.push(main);
@@ -640,8 +675,25 @@ export async function resolvePool(
     if (route) targets.push(route);
   }
 
+  let automaticTargets = main ? [main, ...customTargets, ...targets.filter((target) => target !== main)] : [...customTargets, ...targets];
+  if (options.fast) {
+    const mainKey = main ? `${main.providerId ?? main.provider}:${main.model}` : "";
+    const fastPriority = (target: AIRouteTarget): number => {
+      const key = `${target.providerId ?? target.provider}:${target.model}`;
+      if (key === mainKey) return 1;
+      const spec = MODEL_REGISTRY.find((item) => item.id.toLowerCase() === target.model.toLowerCase());
+      if (spec?.strengths.includes("fast") || spec?.tier === "fallback" || target.providerId === "cloudflare") return 0;
+      if (customTargets.includes(target)) return 2;
+      if (spec?.tier === "primary") return 4;
+      return 3;
+    };
+    automaticTargets = automaticTargets
+      .map((target, index) => ({ target, index }))
+      .sort((a, b) => fastPriority(a.target) - fastPriority(b.target) || a.index - b.index)
+      .map(({ target }) => target);
+  }
   return {
-    targets: (main ? [main, ...customTargets, ...targets.filter((target) => target !== main)] : [...customTargets, ...targets]).slice(0, MAX_ACTIVE_MODELS),
+    targets: automaticTargets.slice(0, MAX_ACTIVE_MODELS),
     auto: true,
     skipped,
     intent,

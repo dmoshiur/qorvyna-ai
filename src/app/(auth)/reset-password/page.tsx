@@ -7,7 +7,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { confirmPasswordReset, signInWithEmailAndPassword, verifyPasswordResetCode } from "firebase/auth";
+import { supabase } from "@/lib/auth/supabase-client";
 import { fbAuth, firebaseBrowserConfigured } from "@/lib/firebase/client";
 import { describeAuthError } from "@/lib/firebase/auth-errors";
 import { mintSessionCookie, rpc } from "@/lib/client/api";
@@ -24,23 +24,21 @@ function ResetPasswordInner() {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [linkEmail, setLinkEmail] = useState<string | null>(null);
-  const [oobCode, setOobCode] = useState<string | null>(null);
 
   useEffect(() => {
     if (!firebaseBrowserConfigured) return;
-    const mode = params.get("mode");
-    const code = params.get("oobCode");
-    if (mode !== "resetPassword" || !code) {
-      setError("This password reset link is invalid or has expired. Request a new one.");
-      return;
-    }
-    verifyPasswordResetCode(fbAuth(), code)
-      .then((email) => {
-        setLinkEmail(email);
-        setOobCode(code);
-        setReady(true);
-      })
-      .catch(() => setError("This password reset link is invalid or has expired. Request a new one."));
+    void (async () => {
+      const tokenHash = params.get("token_hash");
+      const type = params.get("type");
+      if (tokenHash && type === "recovery") {
+        const verified = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+        if (verified.error) throw verified.error;
+      }
+      const { data, error } = await supabase.auth.getUser();
+      if (error || !data.user) throw error ?? new Error("No recovery session");
+      setLinkEmail(data.user.email ?? null);
+      setReady(true);
+    })().catch(() => setError("This password reset link is invalid or has expired. Request a new one."));
   }, [params]);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -48,11 +46,11 @@ function ResetPasswordInner() {
     setError(null);
     if (password.length < 8) return setError("Password must be at least 8 characters.");
     if (password !== confirm) return setError("Passwords do not match.");
-    if (!oobCode || !linkEmail) return setError("This password reset link is invalid or has expired.");
+    if (!linkEmail) return setError("This password reset link is invalid or has expired.");
     setBusy(true);
     try {
-      await confirmPasswordReset(fbAuth(), oobCode, password);
-      await signInWithEmailAndPassword(fbAuth(), linkEmail, password).catch(() => {});
+      const updated = await supabase.auth.updateUser({ password });
+      if (updated.error) throw updated.error;
       await mintSessionCookie().catch(() => {});
       await rpc("record_security_event", { event_type: "password_reset", metadata: {} }).catch(() => {});
       router.push("/chat?reset=1");

@@ -15,8 +15,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowDown, ArrowUp, CheckCircle2, Clock, History, Loader2, Pause, Play, Plus, RefreshCw,
-  Save, Sparkles, Trash2, XCircle, Zap,
+  Activity, ArrowDown, ArrowUp, CalendarClock, CheckCircle2, Clock, History, Loader2, Pause, Play, Plus, RefreshCw,
+  Save, Sparkles, Trash2, UsersRound, XCircle, Zap,
 } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Select, Textarea } from "@/components/ui";
 import { Modal, ConfirmModal } from "@/components/modal";
@@ -79,10 +79,11 @@ const TOOL_LABEL: Record<string, string> = {
   "family.list": "Check my family",
 };
 
-const PRESETS: Array<{ name: string; description: string; trigger: string; schedule?: string; time?: string; steps: Array<{ tool: string; args: Record<string, unknown> }> }> = [
+const PRESETS: Array<{ name: string; description: string; trigger: string; schedule?: string; time?: string; icon: typeof Activity; steps: Array<{ tool: string; args: Record<string, unknown> }> }> = [
   {
     name: "Morning check-in",
     description: "Every morning at 07:00, look at my projects and send a notification when it is done.",
+    icon: CalendarClock,
     trigger: "schedule",
     schedule: "daily",
     time: "07:00",
@@ -94,6 +95,7 @@ const PRESETS: Array<{ name: string; description: string; trigger: string; sched
   {
     name: "Weekly deployment check",
     description: "Once a week, report what the latest deployment state is.",
+    icon: Zap,
     trigger: "schedule",
     schedule: "weekly",
     time: "18:00",
@@ -102,6 +104,7 @@ const PRESETS: Array<{ name: string; description: string; trigger: string; sched
   {
     name: "Connection self-test",
     description: "A manual workflow that proves the whole chain works: list projects, then notify me.",
+    icon: Activity,
     trigger: "manual",
     steps: [
       { tool: "projects.list", args: {} },
@@ -111,6 +114,7 @@ const PRESETS: Array<{ name: string; description: string; trigger: string; sched
   {
     name: "Devices & family digest",
     description: "Daily status check of your paired devices and family household, followed by an alert.",
+    icon: UsersRound,
     trigger: "schedule",
     schedule: "daily",
     time: "20:00",
@@ -418,17 +422,28 @@ export function AutomationsClient() {
         <Card className="space-y-3">
           <h2 className="flex items-center gap-2 font-semibold text-ink"><Sparkles size={16} className="text-accent" /> Start with a template</h2>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {PRESETS.map((preset) => (
+            {PRESETS.map((preset, index) => {
+              const Icon = preset.icon;
+              return (
               <button
                 key={preset.name}
                 type="button"
                 onClick={() => openPreset(preset)}
-                className="rounded-xl border border-border p-3 text-left transition-colors hover:border-border-strong hover:bg-surface-2"
+                className="automation-template-card group rounded-xl border border-border bg-surface p-3 text-left"
+                style={{ animationDelay: `${index * 50}ms` }}
               >
-                <span className="block text-sm font-semibold text-ink">{preset.name}</span>
-                <span className="mt-1 block text-xs leading-relaxed text-ink-3">{preset.description}</span>
+                <span className="flex items-center gap-2.5">
+                  <span className="automation-template-icon inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface-2 text-accent"><Icon size={17} /></span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-ink">{preset.name}</span>
+                    <span className="mt-0.5 block text-[11px] text-ink-3">{preset.trigger === "schedule" ? `${preset.schedule} workflow` : "Manual workflow"} · {preset.steps.length} steps</span>
+                  </span>
+                  <span className="ml-auto text-ink-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true">→</span>
+                </span>
+                <span className="mt-3 block line-clamp-2 text-xs leading-relaxed text-ink-3">{preset.description}</span>
               </button>
-            ))}
+              );
+            })}
           </div>
         </Card>
       ) : null}

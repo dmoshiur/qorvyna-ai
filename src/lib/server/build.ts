@@ -27,7 +27,6 @@ import { AIConfigurationError, type AIRouteTarget } from "@/lib/ai/config";
 import { resolvePool } from "@/lib/ai/models/pool";
 import { modelById, modelLabel } from "@/lib/ai/models/registry";
 import { completeWithFallback, fallbackBackoffMs, type ModelAttempt } from "@/lib/ai/orchestrator/run";
-import { QORVYNA_MODEL_LABEL } from "@/lib/ai/model";
 import {
   classifyDesignRevision, createDesignSpec, designFingerprint, designPlanPrompt, formatDesignSpecForPrompt, isWebsiteRequest,
   mergeModelDesignSpec, parseStoredDesignSpec, reviseDesignSpec, serializeDesignSpec, type DesignRevision, type SiteDesignSpec,
@@ -61,6 +60,8 @@ import { nextAvailability } from "@/lib/ai/accounts";
 import { closeExecutionSession, filesDigest, heartbeatExecutionSession, openExecutionSession, type ExecutionSession } from "@/lib/server/execution-env";
 import { clearResumeState, saveResumeState, type ResumePhase, type ResumeState } from "@/lib/server/continuation";
 import { agentOpsHandle, agentOpsStart, getServerAgentOps } from "@/lib/agentops/server";
+import { LocalProjectRuntimeError, startLocalProjectRuntime } from "@/lib/server/local-project-runtime";
+import { projectBrandNameFromPrompt, projectPublicUrl, projectSlugFromPrompt, publishLocalProject } from "@/lib/server/local-hosting";
 
 export type ImageAssetRequest = { name: string; prompt: string };
 
@@ -102,10 +103,46 @@ export type BuildPipelineInput = {
 
 export type BuildPipelineResult = { run: BuildRun; reply: string; projectId: string | null };
 
-/** Static hosting cannot execute server runtimes. Keep source editing available
- * for these languages without fabricating a successful web deployment. */
+/** Detect prompts that need a framework or server runtime. */
 export function requiresNonStaticRuntime(prompt: string): boolean {
-  return /\b(?:python|django|flask|fastapi|rust|cargo|golang|go\s+(?:app|service|program|server|cli)|java|spring\s+boot|c\+\+|c#|dotnet|\.net|php|laravel|ruby|rails|kotlin|swift|dart|flutter|node\.js\s+server|express\s+server|backend|api\s+server|command.line|cli\s+app)(?:\b|(?<=[+#]))/i.test(prompt);
+  return /\b(?:python|django|flask|fastapi|rust|cargo|golang|go\s+(?:app|service|program|server|cli)|java|spring\s+boot|c\+\+|c#|dotnet|\.net|php|laravel|ruby|rails|kotlin|swift|dart|flutter|react(?:\.js)?|next\.?js|vue(?:\.js)?|angular|svelte|typescript|tsx|jsx|node\.js|node\s+(?:app|server|service|project|backend)|npm\s+(?:install|run|create|build)|pnpm|yarn|vite|webpack|express|backend|api\s+server|command.line|cli\s+app)(?:\b|(?<=[+#]))/i.test(prompt);
+}
+
+function isExplicitReactRequest(prompt: string): boolean {
+  return /\b(?:react(?:\.js)?|vite|jsx|tsx)\b/i.test(prompt);
+}
+
+function hasRequestedRuntime(files: ProjectFile[], prompt: string): boolean {
+  const manifest = files.find((file) => file.path.toLowerCase() === "package.json" && file.encoding !== "base64");
+  if (!manifest) return files.some((file) => /(?:^|\/)dockerfile$/i.test(file.path));
+  try {
+    const parsed = JSON.parse(manifest.content) as { scripts?: Record<string, unknown>; dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
+    if (isExplicitReactRequest(prompt)) {
+      const packages = { ...parsed.dependencies, ...parsed.devDependencies };
+      const hasReact = "react" in packages && "react-dom" in packages;
+      const hasBuild = typeof parsed.scripts?.build === "string";
+      const hasReactSource = files.some((file) => /\.(?:jsx|tsx)$/i.test(file.path));
+      return hasReact && hasBuild && hasReactSource && files.some((file) => /(^|\/)index\.html?$/i.test(file.path));
+    }
+    return Object.values(parsed.scripts ?? {}).some((script) => typeof script === "string" && /(?:start|dev)/i.test(script));
+  } catch {
+    return false;
+  }
+}
+
+function canPublishAsStaticFrontend(files: ProjectFile[]): boolean {
+  const manifest = files.find((file) => file.path.toLowerCase() === "package.json" && file.encoding !== "base64");
+  if (!manifest) return false;
+  try {
+    const parsed = JSON.parse(manifest.content) as { scripts?: Record<string, unknown>; dependencies?: Record<string, unknown>; devDependencies?: Record<string, unknown> };
+    if (typeof parsed.scripts?.build !== "string") return false;
+    const packages = { ...parsed.dependencies, ...parsed.devDependencies };
+    const frontend = ["react", "react-dom", "vite", "react-scripts", "vue", "svelte", "@angular/core"].some((name) => name in packages);
+    const serverStart = typeof parsed.scripts?.start === "string" && /(?:node\s|next\s+start|nuxt\s+start|express)/i.test(parsed.scripts.start);
+    return frontend && !serverStart;
+  } catch {
+    return false;
+  }
 }
 
 const MAX_FIX_ATTEMPTS = 4;
@@ -120,7 +157,7 @@ const FALLBACK_BACKOFF_BASE_MS = (() => {
   return process.env.NODE_ENV === "test" ? 0 : 5_000;
 })();
 /** Non-blocking hint shown when the pool has no second model to fall back to. */
-const NO_FALLBACK_HINT = "No fallback model enabled — add at least one more model for resilience.";
+const NO_FALLBACK_HINT = "Agent routing is locked to the Arena gateway; cross-provider fallback is disabled.";
 /** Suggested copy when every enabled model failed a stage. */
 const ADD_FALLBACK_HINT = "Enable more models in AI model → Models to add fallback capacity.";
 
@@ -150,7 +187,10 @@ function sameContent(a: string, b: string): boolean {
 function sourceContext(files: ProjectFile[], prompt: string): string {
   return formatProjectFilesForContext(files, prompt, { maxTotalChars: 160_000 }).text;
 }
-const MAX_IMAGE_ASSETS = 4;
+// Keep initial creative builds responsive on this PC and within the build
+// worker's lease. Two purpose-picked images are enough to establish a look;
+// additional imagery can be added in a follow-up revision.
+const MAX_IMAGE_ASSETS = 2;
 
 function hashPrompt(prompt: string): string {
   return crypto.createHash("sha1").update(prompt.trim().toLowerCase()).digest("hex").slice(0, 16);
@@ -161,7 +201,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
   const now = () => Date.now();
   const nonStatic = requiresNonStaticRuntime(input.prompt);
   const workspaceOnly = !input.actions.publish && !input.actions.preview &&
-    ((input.workspaceOnly === true && input.chatMode === "code") || (nonStatic && input.actions.build));
+    input.workspaceOnly === true && input.chatMode === "code";
   let reply = "";
   let executionState: AgentExecutionState = "PLANNING";
   let resolvedProjectId: string | null = input.projectId ?? null;
@@ -205,6 +245,20 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       catch (error) { console.error("[build] task sync failed", error instanceof Error ? error.message : "unknown"); }
     }
     input.onEvent?.({ run, stage, copy: buildRunCopy(run) });
+  };
+  const withStageHeartbeat = async <T>(stage: BuildStageId, work: () => Promise<T>): Promise<T> => {
+    let heartbeatWork: Promise<void> | null = null;
+    const timer = setInterval(() => {
+      if (heartbeatWork) return;
+      heartbeatWork = emit(stage).catch(() => undefined).finally(() => { heartbeatWork = null; });
+    }, 15_000);
+    timer.unref?.();
+    try {
+      return await work();
+    } finally {
+      clearInterval(timer);
+      await heartbeatWork;
+    }
   };
   const checkpointSteps: Partial<Record<BuildStageId, CheckpointStep>> = { plan: "plan", generate: "edit", build: "build", validate: "test", publish: "deploy" };
   const checkpoint = async (stage: BuildStageId | undefined, state: "ok" | "failed", detail: string) => {
@@ -340,10 +394,10 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
     if (resumed) note(null, "info", `Continuing in a new execution session (${run.segment} of up to ${MAX_RUN_SEGMENTS}) — same chat, same project. Resuming at: ${phase}.`);
     // ---------------------------------------------------------------- plan --
     await begin("plan", "Resolving project, entry page and public address.");
-    if (nonStatic && (input.actions.publish || input.actions.preview)) {
-      return await abort("RUNTIME_NOT_SUPPORTED", "QORVYNA hosting supports static HTML/CSS/JavaScript only. This request needs an isolated runtime/build provider; no preview or deployment was attempted. Ask to save the source without preview/publishing, or connect a compatible host.", "plan");
-    }
-    const plan = planFromRequest(input.prompt || "QORVYNA project");
+    const planned = planFromRequest(input.prompt || "QORVYNA project");
+    const brandName = projectBrandNameFromPrompt(input.prompt);
+    const brandSlug = projectSlugFromPrompt(input.prompt);
+    const plan = { ...planned, ...(brandName ? { title: brandName } : {}), ...(brandSlug ? { slug: brandSlug } : {}) };
     const resolution = await resolveProjectContext(d, user, {
       projectId: input.projectId, workspaceProjectId: input.workspaceProjectId,
       conversationId: input.conversationId, prompt: input.prompt, hasAttachments: Boolean(input.attachments?.length),
@@ -352,7 +406,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
     if (resolution.mode === "create" && (input.actions.build || input.actions.publish)) {
       const ensured = await ensureAgentProject(d, user, {
         conversation_id: input.isTemporary ? null : input.conversationId,
-        title: plan.title.slice(0, 80),
+        title: (projectBrandNameFromPrompt(input.prompt) ?? plan.title).slice(0, 80),
         forceNew: resolution.forceNew === true,
       });
       projectId = ensured.id;
@@ -396,7 +450,20 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       }
     }
     const before = await loadProjectFiles(d, projectId);
-    const projectFilesContext = formatProjectFilesForContext(before, input.prompt);
+    // Local models have a bounded context. The generic formatter's long
+    // cloud-model allowance (240k chars) could exceed Ollama's configured
+    // window and turn a valid edit into an opaque invalid_request. Reserve
+    // space for instructions and generated files while still including the
+    // complete primary HTML/CSS sources of a normal site.
+    const localContextTokens = Math.max(2048, Math.min(20480, Number(process.env.QORVYNA_LOCAL_OLLAMA_NUM_CTX) || 4096));
+    const projectContextChars = process.env.QORVYNA_LOCAL_OLLAMA_ENABLED === "true"
+      // Qwen code prompts are token-dense. Leave room in the configured
+      // context for system instructions and a useful generated patch.
+      ? Math.max(8_000, Math.min(24_000, Math.floor((localContextTokens - 11_000) * 2.5)))
+      : undefined;
+    const projectFilesContext = formatProjectFilesForContext(before, input.prompt, projectContextChars
+      ? { maxTotalChars: projectContextChars, maxFileChars: projectContextChars }
+      : undefined);
     const projectRecord = (await d.collection("projects").doc(projectId).get()).data() ?? {};
     if (projectRecord.owner_id !== user.uid) {
       return await abort("PROJECT_ACCESS_DENIED", "This project no longer belongs to the current user. No files were changed.", "plan");
@@ -419,7 +486,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       projectFilesContext.text,
     ].filter(Boolean).join("\n\n");
     const withheldExistingPaths = new Set(projectFilesContext.omittedPaths.map((path) => path.toLowerCase()));
-    const slug = (input.slug ?? "").trim() || plan.slug;
+    const slug = brandSlug ?? ((input.slug ?? "").trim() || plan.slug);
     // Recorded before any model work so a restart mid-generation can be
     // continued in this same project instead of creating another one.
     await saveProgress();
@@ -442,10 +509,11 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
     let authorIndex = 0;
     const getTeam = async (): Promise<AIRouteTarget[]> => {
       if (team) return team;
-      // Build runs use the artifact class; the default model leads unless
-      // the user explicitly selects another available model.
+      // Agent builds prefer the low-latency Agent route order; unavailable
+      // models are skipped and later available targets remain fallbacks.
       const resolved = await resolvePool(d, user.uid, null, {
         intent: "artifact",
+        mode: "agent",
         strictSelection: true,
         reason: "Build runs generate project files, so they use the artifact class.",
       });
@@ -454,9 +522,10 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       // Every enabled model that is available now is a fallback candidate, in
       // routing-priority order. Stages write or repair real project files, so
       // the model team (who the Agent prompt names) stays code-capable.
-      fallbackPool = resolved.targets;
-      const capable = fallbackPool.filter((target) => !modelById(target.model) || modelById(target.model)?.strengths.includes("coding"));
-      team = capable.length ? capable : fallbackPool.slice(0, 1);
+      const available = resolved.targets;
+      const capable = available.filter((target) => !modelById(target.model) || modelById(target.model)?.strengths.includes("coding"));
+      team = capable.length ? capable : available.slice(0, 1);
+      fallbackPool = team;
       if (fallbackPool.length <= 1) note("generate", "info", NO_FALLBACK_HINT);
       return team;
     };
@@ -543,11 +612,11 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       // Walk the enabled + available pool in routing-priority order. A provider
       // error moves on to the next model; only when all of them fail does this
       // throw, and the caller pauses the build with the full list of attempts.
-      const { completed, attempts } = await completeWithFallback(candidates, () => request, {
+      const { completed, attempts } = await withStageHeartbeat(stage === "repair" || stage === "review" ? "validate" : "generate", () => completeWithFallback(candidates, () => request, {
         maxWaitMs: 8_000,
         backoffMs: FALLBACK_BACKOFF_BASE_MS,
         onAttempt: (attempt, index) => reportStageAttempt(stage, stepId, attempt, index),
-      });
+      }));
       for (const attempt of attempts) {
         if (attempt.outcome !== "ok") {
           const hasNext = attempts.indexOf(attempt) < attempts.length - 1;
@@ -582,7 +651,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       if (!routes.length) {
         return await abort(
           "AI_NOT_CONFIGURED",
-          `${QORVYNA_MODEL_LABEL} is not configured on this deployment (GROQ_API_KEY is missing), so QORVYNA cannot generate project files. Nothing was changed.`,
+          "Agent builds require an enabled Arena AI provider account marked as the main gateway. Configure Arena AI in Admin → AI settings; no files were changed.",
           "generate",
         );
       }
@@ -638,7 +707,9 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
             const merged = mergeModelDesignSpec(designSpec, planned.response.content ?? "", input.prompt);
             designSpec = merged.spec;
             if (merged.applied.length) note("generate", "info", `Design refined by ${planned.target.provider} ${planned.target.model}: ${merged.applied.join(", ")}.`);
-            for (const line of merged.rejected) note("generate", "info", `Design plan adjusted: ${line}.`);
+            for (const line of merged.rejected) note("generate", "info", line.includes("not valid JSON")
+              ? "The model's design suggestion was skipped; using QORVYNA's validated design plan."
+              : `Design plan adjusted: ${line}.`);
           } catch (error) {
             // The deterministic specification is already complete; a failed
             // refinement must not stop the build.
@@ -684,7 +755,9 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
                 assets.length
                   ? `Generated image assets already exist in the project and MUST be referenced with relative paths: ${assets.map((asset) => `${asset.path} (${asset.width}x${asset.height})`).join(", ")}.`
                   : "Do not reference local binary images that do not exist. Use inline SVG, CSS, or real remote photos as the specification describes.",
-                "Static hosting only: HTML, CSS and browser JavaScript. Nothing may need npm install, a bundler or server code. CDN-loaded libraries (including the Tailwind Play CDN) are allowed.",
+                nonStatic || before.some((file) => /(?:^|\/)(?:package\.json|vite\.config\.|next\.config\.)|\.(?:jsx|tsx|ts)$/i.test(file.path))
+                  ? `${isExplicitReactRequest(input.prompt) ? "MANDATORY STACK OVERRIDE: The user's current request explicitly asks for React. Existing framework metadata (including html/static) is stale and must not override that request. Migrate this project to a complete React + Vite app: package.json with react, react-dom and vite; build and start scripts; root index.html; src/main.jsx and src/App.jsx. Preserve the brand, content, links and requested design while implementing them in React. The build script must emit dist/index.html for public hosting, and start must run the app on 0.0.0.0 using process.env.PORT." : "Use the exact framework/runtime requested. Include a valid package.json with runnable scripts for Node/React, or a Dockerfile for another language. Node servers must listen on 0.0.0.0 using process.env.PORT (default 3000)."} Keep all source/config files complete so the local Docker build can install, build and run them.`
+                  : "Static hosting: HTML, CSS and browser JavaScript. Use npm/framework build tooling whenever the user asks for React, Node.js or another runtime.",
               ].filter(Boolean).join("\n"),
         },
         ...(designBrief ? [{ role: "system" as const, content: designBrief }] : []),
@@ -793,6 +866,46 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
           "generate",
         );
       }
+      // Do not accept a lone static index.html when the user explicitly
+      // requested a React/Node runtime. Previously this surfaced only after
+      // saving the file, as an install failure for a missing package.json.
+      const hasRuntimeEntry = (candidate: typeof parsed.files) => hasRequestedRuntime(candidate, input.prompt);
+      const existingRuntime = hasRuntimeEntry(before);
+      if (nonStatic && !existingRuntime && !hasRuntimeEntry(parsed.files)) {
+        note("generate", "warn", "The requested stack needs runnable project files; asking the coding-model pool for its manifest and entry files before saving.");
+        await emit("generate");
+        const retryLimit = Math.min(3, fallbackPool.length || 1);
+        let lastInvalid = raw;
+        for (let retryIndex = 0; retryIndex < retryLimit && !hasRuntimeEntry(parsed.files); retryIndex += 1) {
+          if (fallbackPool.length) authorIndex = (authorIndex + 1) % fallbackPool.length;
+          try {
+            const requestedStack = isExplicitReactRequest(input.prompt) ? "React + Vite (Node.js tooling)" : input.prompt.match(/\b(?:next\.?js|node(?:\.js)?|vite)\b/i)?.[0] ?? "Node/framework";
+            const retry = await completeAs("implement", {
+              messages: [
+                ...messages,
+                { role: "assistant", content: lastInvalid.slice(0, 12_000) },
+                { role: "user", content: `The previous answer was rejected because it did not contain a runnable ${requestedStack} project. The existing project metadata may say html/static; ignore that stale metadata because the latest user request explicitly selects this stack. Return complete QORVYNA_FILE blocks now. For React/Vite, include package.json with react, react-dom and vite plus build and start scripts, index.html, src/main.jsx and src/App.jsx. The build must create dist/index.html so this site can be published. Preserve the requested brand and content. Do not return static-only HTML, explanations, or ask for confirmation. Use complete files; server processes listen on 0.0.0.0 and process.env.PORT.` },
+              ],
+              temperature: 0.2, maxTokens: 16384, aggregateStream: true, deadlineAt: aiDeadline,
+              requestId: input.requestId ? `${input.requestId}-runtime-files-${retryIndex + 1}` : undefined,
+            });
+            useModel(retry);
+            lastInvalid = retry.response.content ?? "";
+            const candidate = classifyAgentOutput(lastInvalid, retry.response.toolCalls ?? []);
+            if (candidate.files.length && hasRuntimeEntry(candidate.files)) parsed = candidate;
+          } catch (error) {
+            note("generate", "warn", `Runnable project file retry ${retryIndex + 1} failed (${error instanceof Error ? error.message.slice(0, 80) : "provider error"}).`);
+          }
+        }
+        if (!hasRuntimeEntry(parsed.files)) {
+          const reason = "The requested React/Node app could not be created: the coding models returned static HTML instead of the required runnable project files (package.json and React entry files). No files from this attempt were saved. Retry after a code-capable model is available, or choose HTML/CSS/JavaScript.";
+          // The model's draft may falsely claim that it wrote a working app.
+          // Replace that draft with the actual pipeline outcome on rejection.
+          reply = reason;
+          return await abort("RUNTIME_FILES_MISSING", reason, "generate");
+        }
+        reply = parsed.reply || reply;
+      }
       const sensitiveOutput = parsed.files.find((file) => shouldWithholdProjectFile(file.path, file.content, "utf8"));
       if (sensitiveOutput) {
         return await abort("AI_OUTPUT_SENSITIVE_FILE", "The generated output included a secret-bearing or sensitive file. QORVYNA saved none of the generated files; move secrets to server-side configuration and retry.", "generate");
@@ -839,13 +952,47 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
         reply = "";
         return await abort("DESIGN_UNCHANGED", "The requested design change was not produced: none of the returned files alter the pages or styles. The project was left exactly as it was.", "generate");
       }
-      const applied = await applyProjectFiles(d, user, {
-        project_id: projectId,
-        files: effective as ProjectFile[],
-        expected_revision: sourceRevision,
-        source: "agent",
-        title: before.length ? undefined : plan.title.slice(0, 80),
-      });
+      let applied: Awaited<ReturnType<typeof applyProjectFiles>>;
+      try {
+        applied = await applyProjectFiles(d, user, {
+          project_id: projectId,
+          files: effective as ProjectFile[],
+          expected_revision: sourceRevision,
+          source: "agent",
+          title: before.length ? undefined : plan.title.slice(0, 80),
+        });
+      } catch (error) {
+        // Another tab or Agent run can save a disjoint file while this model
+        // is generating. Rebase once onto that revision when none of the
+        // generated paths changed in the meantime; overlapping edits remain
+        // protected by the original compare-and-swap conflict.
+        if (!(error instanceof RpcError) || error.code !== "PROJECT_REVISION_CONFLICT") throw error;
+        const latestMeta = await d.collection("projects").doc(projectId).get();
+        if (!latestMeta.exists || latestMeta.data()?.owner_id !== user.uid || latestMeta.data()?.archived_at) throw error;
+        const latestRevision = Number(latestMeta.data()?.revision ?? 0);
+        if (!Number.isSafeInteger(latestRevision) || latestRevision <= sourceRevision) throw error;
+        const latestFiles = await loadProjectFiles(d, projectId);
+        const originalByPath = new Map(before.map((file) => [file.path, file]));
+        const latestByPath = new Map(latestFiles.map((file) => [file.path, file]));
+        const overlaps = (effective as ProjectFile[]).some((file) => {
+          const original = originalByPath.get(file.path);
+          const latest = latestByPath.get(file.path);
+          const unchanged = original === undefined
+            ? latest === undefined
+            : latest !== undefined && latest.encoding === original.encoding && sameContent(latest.content, original.content);
+          const alreadyEqual = latest !== undefined && latest.encoding === file.encoding && sameContent(latest.content, file.content);
+          return !unchanged && !alreadyEqual;
+        });
+        if (overlaps) throw error;
+        note("generate", "warn", "A separate update arrived during generation. Non-overlapping changes were merged on the latest project revision.");
+        await emit("generate");
+        applied = await applyProjectFiles(d, user, {
+          project_id: projectId,
+          files: effective as ProjectFile[],
+          expected_revision: latestRevision,
+          source: "agent",
+        });
+      }
       executionState = transitionAgentExecution(executionState, "files_saved");
       sourceRevision = applied.revision;
       // Re-read project storage before reporting a file count: the number the
@@ -898,6 +1045,56 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
     }
 
     if (!files.length) return await abort("NO_FILES", `Project ${projectId} has no files to build (0 files). Generate or upload source files before building.`, "build");
+
+    // Framework/server projects run in a resource-capped Docker container on
+    // the dedicated QORVYNA PC. A successful health check is the preview; it
+    // is not represented as a public deployment.
+    // Local hosting is the production default on the QORVYNA PC. Operators
+    // can explicitly disable it for offline/hosted builds and isolated tests.
+    const localWebsite = process.env.QORVYNA_LOCAL_PROJECT_HOSTING !== "false"
+      && !workspaceOnly && isWebsiteRequest(input.prompt, files.map((file) => file.path));
+    if ((nonStatic || localWebsite) && (input.actions.preview || input.actions.build || input.actions.publish) && !workspaceOnly) {
+      await begin("install", "Installing project dependencies in an isolated Docker container.");
+      await emit("install");
+      let localRuntime;
+      try {
+        localRuntime = await startLocalProjectRuntime(user.uid, projectId, files);
+      } catch (error) {
+        const message = error instanceof LocalProjectRuntimeError ? error.message : error instanceof Error ? error.message : "The local project runtime failed.";
+        return await abort(error instanceof LocalProjectRuntimeError ? error.code : "LOCAL_RUNTIME_FAILED", message.slice(0, 480), "install");
+      }
+      run = completeStage(run, "install", now(), "Dependencies installed inside the isolated Docker container.");
+      await emit("install");
+      await begin("build", "Building and starting the project on this PC.");
+      run = completeStage(run, "build", now(), "The container started and answered a live HTTP health check.");
+      await emit("build");
+      await begin("validate", "Checking the running project endpoint.");
+      run = completeStage(run, "validate", now(), "HTTP health check passed inside the isolated local runtime.");
+      await emit("validate");
+      if (input.actions.publish || localWebsite) {
+        await begin("publish", "Registering the website behind its branded public QORVYNA hostname.");
+        const published = await publishLocalProject(d, user, {
+          projectId, runId, title: String(projectRecord.title ?? input.prompt.slice(0, 80) ?? "Website"),
+          prompt: input.prompt, requestedSlug: input.slug, runtime: localRuntime, fileCount: files.length,
+        });
+        run = setPreviewUrl(run, published.url, now());
+        run = { ...run, projectTitle: projectBrandNameFromPrompt(input.prompt) ?? run.projectTitle };
+        run = setDeployment(run, { id: published.deploymentId, status: "live", url: published.url, slug: published.slug }, now());
+        run = completeStage(run, "publish", now(), `Tunnel host registered at ${published.url}.`);
+        await emit("publish");
+        reply = `${reply.trim()}\n\n${published.slug} is live at ${published.url}. The website is hosted on this PC; it stays available while this PC and the QORVYNA tunnel are online.`.trim();
+      } else {
+        run = { ...run, previewUrl: null, updatedAt: now() };
+        await skipped("publish", "Local preview is running on this PC; nothing was published.");
+        reply = `${reply.trim()}\n\nYour project is saved on this PC and running in a private Docker preview. No local address is shown in the chat.`.trim();
+      }
+      run = { ...run, fileCount: files.length };
+      run = succeedRun(run, now());
+      note("publish", "success", "Project files are saved on the QORVYNA PC; the isolated runtime passed its HTTP health check.");
+      if (input.conversationId && !input.isTemporary) await bindConversationProject(d, user, input.conversationId, projectId);
+      await emit("publish");
+      return done(run);
+    }
 
     if (workspaceOnly) {
       // File-writing is a real project operation, but is not a claim that the

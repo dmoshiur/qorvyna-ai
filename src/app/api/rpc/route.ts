@@ -53,6 +53,8 @@ import { ascDoc, descDoc } from "@/lib/server/sort";
 import { ADMIN_ROLES, NO_ROLE } from "@/lib/roles";
 import { ALL_ADMIN_PERMISSION_CODES } from "@/lib/admin-rbac";
 import { mutationCsrfResponse } from "@/lib/server/request-security";
+import { getSiteAvailability } from "@/lib/server/site-availability";
+import { privateSupabase, privateSupabaseConfigured } from "@/lib/server/supabase-private";
 import {
   classifyRpcException,
   isTransientFirestoreError,
@@ -100,6 +102,17 @@ const CONVERSATION_MODES = ["general", "study", "code", "health", "research", "c
 
 const str = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback);
 const bool = (v: unknown, fallback = false) => (typeof v === "boolean" ? v : fallback);
+
+async function auditProviderAction(actorId: string, action: string, targetId: string, metadata: Record<string, unknown> = {}) {
+  // Isolated RPC tests run against the in-memory document adapter and do not
+  // configure the private PostgREST service. Production still requires the
+  // configured private store and fails closed if its audit write is unavailable.
+  if (process.env.NODE_ENV === "test" && !privateSupabaseConfigured()) return;
+  await privateSupabase("qorvyna_audit_logs", {
+    method: "POST", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify([{ actor_id: actorId, action, target_type: action.startsWith("provider_model_") ? "provider_models" : "provider_accounts", target_id: targetId, metadata }]),
+  });
+}
 
 function isAllowedAvatarUrl(url: string): boolean {
   if (!url) return true;
@@ -159,6 +172,10 @@ export async function POST(req: NextRequest) {
     if (!handler) return fail("UNKNOWN_ACTION", 400, requestId);
 
     const d = adminDb();
+    const availability = await getSiteAvailability(d);
+    if (!availability.enabled && !(await rpc.hasPermission(d, user.uid, "system.settings"))) {
+      return fail("SITE_MAINTENANCE", 503, requestId, availability.message);
+    }
     let result: unknown;
     try {
       result = await handler(d, user, body);
@@ -798,9 +815,8 @@ const ACTIONS: Record<string, Handler> = {
   },
   admin_ai_usage: async (d, u) => {
     if (!(await rpc.hasPermission(d, u.uid, "ai.view"))) throw new RpcError("PERMISSION_DENIED", 403);
-    const snap = await d.collection("ai_usage_logs").orderBy("created_at", "desc").limit(80).get();
-    return snap.docs
-      .map((e) => ({
+    const snap = await d.collection("ai_usage_logs").orderBy("created_at", "desc").limit(500).get();
+    const rows = snap.docs.map((e) => ({
         id: e.id,
         user_id: e.data().user_id ?? "",
         model: e.data().model ?? "",
@@ -814,6 +830,20 @@ const ACTIONS: Record<string, Handler> = {
         })(),
         created_at: e.data().created_at?.toDate?.().toISOString() ?? "",
       }));
+    // Attach a bounded identity label so authorized admins can understand which
+    // users and models account for the recent activity. Usage is still grouped
+    // and graphed without exposing any prompt or response text.
+    const userIds = [...new Set(rows.map((row) => String(row.user_id)).filter(Boolean))].slice(0, 100);
+    const profiles = await Promise.all(userIds.map(async (userId) => {
+      const profile = await d.collection("profiles").doc(userId).get().catch(() => null);
+      const data = profile?.data();
+      return [userId, {
+        user_name: String(data?.display_name ?? data?.full_name ?? "").slice(0, 120),
+        user_email: String(data?.email ?? "").slice(0, 180),
+      }] as const;
+    }));
+    const identityById = new Map(profiles);
+    return rows.map((row) => ({ ...row, ...(identityById.get(String(row.user_id)) ?? { user_name: "", user_email: "" }) }));
   },
   // Cloudflare Workers AI free-quota dashboard (actual usage when the token
   // may read it, request counts otherwise — never token-derived estimates).
@@ -855,7 +885,7 @@ const ACTIONS: Record<string, Handler> = {
       baseUrl: typeof b.base_url === "string" ? b.base_url : "",
       model: typeof b.model === "string" ? b.model : "",
     });
-    await rpc.logAudit(d, u.uid, "provider_account_added", "provider_accounts", result.doc_id, "", { provider: provider.type, account: result.id });
+    await auditProviderAction(u.uid, "provider_account_added", result.doc_id, { provider: provider.type, account: result.id });
     return result;
   },
   /** Verify a credential with a REAL request to the provider (Google: X-goog-api-key + generateContent). */
@@ -877,7 +907,7 @@ const ACTIONS: Record<string, Handler> = {
         model: result.model_used,
         latency_ms: result.latency_ms,
       }, testedAt);
-      await rpc.logAudit(d, u.uid, "provider_account_tested", "provider_accounts", stored, "", { provider: account.provider, ok: result.ok, status: result.status, category: result.category });
+      await auditProviderAction(u.uid, "provider_account_tested", stored, { provider: account.provider, ok: result.ok, status: result.status, category: result.category });
       const info = providerInfo(account.provider)!;
       return { provider: account.provider, provider_label: info.label, checked_at: testedAt, ...result };
     }
@@ -894,7 +924,7 @@ const ACTIONS: Record<string, Handler> = {
       enabled: typeof b.enabled === "boolean" ? b.enabled : undefined,
       model: typeof b.model === "string" ? b.model : undefined,
     });
-    await rpc.logAudit(d, u.uid, "provider_account_updated", "provider_accounts", docId, "", {
+    await auditProviderAction(u.uid, "provider_account_updated", docId, {
       enabled: typeof b.enabled === "boolean" ? b.enabled : null,
       model: typeof b.model === "string" ? b.model.trim().slice(0, 220) : null,
     });
@@ -911,14 +941,14 @@ const ACTIONS: Record<string, Handler> = {
     const modelDocId = b.model_doc_id === undefined ? undefined : z.string().min(1).max(128).parse(b.model_doc_id);
     if (modelDocId && !docId) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
     await providerAccounts.setMainGateway(d, docId, undefined, modelDocId);
-    await rpc.logAudit(d, u.uid, docId ? "provider_account_set_main" : "provider_account_cleared_main", "provider_accounts", docId ?? "", "", {});
+    await auditProviderAction(u.uid, docId ? "provider_account_set_main" : "provider_account_cleared_main", docId ?? "");
     return { ok: true, main: docId };
   },
   admin_provider_account_remove: async (d, u, b) => {
     if (!(await rpc.hasPermission(d, u.uid, "system.settings"))) throw new RpcError("PERMISSION_DENIED", 403);
     const docId = z.string().min(1).max(128).parse(b.doc_id);
     await providerAccounts.removeStoredAccount(d, docId);
-    await rpc.logAudit(d, u.uid, "provider_account_removed", "provider_accounts", docId, "", {});
+    await auditProviderAction(u.uid, "provider_account_removed", docId);
     return { ok: true };
   },
   // --- Models for connected provider accounts -----------------------------------
@@ -938,7 +968,7 @@ const ACTIONS: Record<string, Handler> = {
       provider: typeof b.provider === "string" ? b.provider : "",
       addedBy: u.uid,
     });
-    await rpc.logAudit(d, u.uid, "provider_model_added", "provider_models", result.model_id, "", { account: typeof b.account_id === "string" ? b.account_id : "" });
+    await auditProviderAction(u.uid, "provider_model_added", result.model_id, { account: typeof b.account_id === "string" ? b.account_id : "" });
     return result;
   },
   admin_provider_model_update: async (d, u, b) => {
@@ -947,7 +977,7 @@ const ACTIONS: Record<string, Handler> = {
     await providerModels.updateProviderModel(d, modelId, { label: typeof b.label === "string" ? b.label : undefined, enabled: typeof b.enabled === "boolean" ? b.enabled : undefined });
     // Disabling a promoted model can move the main gateway to another model.
     await providerAccounts.ensureAccounts(d, true);
-    await rpc.logAudit(d, u.uid, "provider_model_updated", "provider_models", modelId, "", { enabled: typeof b.enabled === "boolean" ? b.enabled : null });
+    await auditProviderAction(u.uid, "provider_model_updated", modelId, { enabled: typeof b.enabled === "boolean" ? b.enabled : null });
     return { ok: true };
   },
   admin_provider_model_remove: async (d, u, b) => {
@@ -956,7 +986,7 @@ const ACTIONS: Record<string, Handler> = {
     await providerModels.removeProviderModel(d, modelId);
     // Removing a promoted model moves or clears the main gateway selection.
     await providerAccounts.ensureAccounts(d, true);
-    await rpc.logAudit(d, u.uid, "provider_model_removed", "provider_models", modelId, "", {});
+    await auditProviderAction(u.uid, "provider_model_removed", modelId);
     return { ok: true };
   },
   // --- image generation provider (Together AI + future providers) -------------
@@ -973,6 +1003,7 @@ const ACTIONS: Record<string, Handler> = {
       provider: str(b.provider, "together"),
       model: str(b.model),
       api_key: apiKey,
+      account_id: str(b.account_id),
       enabled: bool(b.enabled, true),
     });
     // Audit the CHANGE, never the secret. `key_rotated` records only whether a

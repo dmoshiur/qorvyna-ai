@@ -18,7 +18,7 @@ export default async function AdminAiPage() {
   return (
     <AdminShell
       title="AI configuration"
-      subtitle="The QORVYNA model (GPT OSS 120B), image generation, the shared Daytona sandbox and usage — with live health checks."
+      subtitle="Chat uses its configured gateway; Agent mode runs on this PC’s local Ollama model. Manage optional providers, image generation, sandbox access and per-user AI usage."
       role={role}
       codes={codes}
     >

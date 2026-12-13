@@ -165,6 +165,10 @@ export function validateProjectUrl(
   const hostname = normalizeHostname(parsed.hostname);
   if (!isValidHostname(hostname)) return { ok: false, code: "URL_HOST_INVALID" };
   if (RESERVED_HOSTNAMES.has(hostname)) return { ok: false, code: "URL_HOST_INVALID" };
+  // QORVYNA project subdomains are managed by the local host router. A user's
+  // custom-domain entry must not claim one of the platform's own hostnames.
+  const projectsDomain = (process.env.NEXT_PUBLIC_QORVYNA_PROJECTS_DOMAIN?.trim() || "thamjj13.top").toLowerCase();
+  if (hostname === "qorvyna.online" || hostname.endsWith(".qorvyna.online") || hostname === projectsDomain || hostname.endsWith(`.${projectsDomain}`)) return { ok: false, code: "URL_RESERVED" };
   const tld = hostname.split(".").pop() ?? "";
   const second = hostname.split(".").slice(-2).join(".");
   if (!SUPPORTED_ROOTS.has(tld) && !SUPPORTED_ROOTS.has(second)) return { ok: false, code: "URL_HOST_INVALID" };

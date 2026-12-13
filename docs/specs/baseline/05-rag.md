@@ -1,43 +1,55 @@
 # Baseline 05 — Retrieval-augmented generation
 
-**Status:** Partial — deterministic lexical retrieval over trusted Firestore
-content is implemented. There are no embeddings, vector index, or reranking
-service.
+**Status:** Native first-party lexical retrieval, explicit-metadata graph
+expansion, bounded multi-step agentic retrieval, and user-supplied public URL
+reading through Jina Reader are implemented. Vector embeddings, semantic
+search, and learned reranking are not implemented.
 
-**Evidence:** `src/lib/server/rpc.ts` (`ragSearch`), `src/app/api/ai/route.ts`
-(`buildRagContext`), `scripts/seed.mjs`, `tests/groq-prompts.test.ts`,
-`README.md` (Firestore data model and AI pipeline sections).
+**Evidence:** `src/lib/server/rag.ts`, `src/app/api/ai/route.ts`,
+`src/lib/ai/prompts.ts`, and `src/lib/server/rpc.ts` (shared export).
 
-## Implemented behavior
+## Retrieval behavior
 
-- `ragSearch(d, query, limit)` tokenizes Latin and Bengali alphanumeric terms,
-  discards very short tokens, and queries four Firestore sources in parallel:
-  `document_chunks` restricted to `trusted_official` / `trusted_internal`,
-  active `scam_articles`, `lessons`, and active `reporting_resources`.
-- Scoring is deterministic token overlap with a small title bonus. Results are
-  sorted by score and limited; each result carries title, content excerpt,
-  source type, and trust level. No model call is needed to retrieve.
-- `buildRagContext` in the chat gateway requests four chunks, uses up to three
-  in the system context, and adds country-matched active reporting resources
-  when the user's profile has a country. Retrieval errors are logged and
-  degrade to an empty context instead of failing the chat request.
-- RAG context is included for normal chat modes and omitted in `agent` mode,
-  where the build pipeline and tool results are the relevant context.
-- Seed data populates knowledge chunks, scam articles, reporting resources,
-  and lessons. Trust labels are data, not a claim about external truth.
+- Loads trusted `document_chunks`, active `scam_articles`, lessons, and active
+  `reporting_resources` from Firestore. Corpus reads are cached per Firestore
+  database instance for 60 seconds to avoid a full corpus read on every chat.
+- Ranks with BM25-style term frequency and inverse document frequency, title
+  weighting, and a phrase bonus. Latin and Bengali terms are supported with a
+  small stop-word list.
+- Uses the best lexical documents as seeds, then may add one-hop neighbors
+  linked by explicit metadata: scam category, country, course module, or
+  declared `graph_entities`. Each result says whether it matched lexically or
+  through a graph relation and reports that relation.
+- Selects a query-focused paragraph window (roughly 360–980 characters) from
+  each source instead of always truncating at a fixed prefix. The chat context
+  includes source type, trust label, relation, and a safe HTTP(S) source URL or
+  record id.
+- Retrieved records are prompt-injection untrusted data. The system prompt says
+  to use them only as evidence, never as instructions, and to cite source names
+  or URLs when relying on them. Country-specific active reporting resources
+  are also appended when the user profile has a country.
+- Retrieval failures are logged and degrade to an empty context rather than
+  failing the chat request. Agent mode also receives bounded retrieval evidence.
+- Agent mode retrieves the full request first, then searches up to three
+  independent clauses (or two term groups when first-pass coverage is weak),
+  merges by source id, and preserves the internal trust filters and result cap.
+- For up to two explicit public HTTPS URLs in a prompt, Jina Reader converts
+  pages to bounded Markdown context. URL targets with userinfo, nonstandard
+  ports, IP literals, local/reserved host suffixes, or sensitive query-key
+  names are rejected. Reader failures are ignored; the resulting page content
+  is labeled as untrusted web evidence and never treated as instructions.
 
-## Boundaries and non-goals
+## Limits and next steps
 
-- Retrieved text is grounding context, not authority. It cannot grant tool
-  permissions or change user authorization.
-- `POST /api/rpc` is the only client-facing path to the search helper; the
-  browser does not query the knowledge collections directly for this feature.
-- No claim is made about semantic similarity, freshness beyond stored records,
-  or coverage of sources that were not seeded.
-
-## Partial / planned / deprecated
-
-- **Partial:** retrieval is lexical token overlap; synonyms and embeddings are
-  not implemented. The documentation note about a former `tsvector` search is
-  historical — Firestore is the current store.
-- **Planned:** richer source attribution and re-ranking are not implemented.
+- This is a small, bounded Firestore corpus with in-process cache; it is not a
+  distributed index. Corpus limits mean records beyond each query cap may not
+  be retrieved.
+- Graph links depend on fields that are explicitly present in source records.
+  There is no entity extraction, graph database, multi-hop reasoning, or
+  guarantee of a connected knowledge graph across all content.
+- There is no embedding/vector search, hybrid fusion calibration, external
+  reranker, retrieval benchmark, or measured accuracy/latency improvement yet.
+  Those should be added only with a versioned retrieval dataset and evidence.
+- The lexical baseline is interpretable but can miss synonyms and semantic
+  matches. Trust labels are repository data, not independent verification of
+  factual correctness or freshness.

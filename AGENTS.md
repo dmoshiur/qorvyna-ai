@@ -6,8 +6,9 @@ QORVYNA's runtime AI agent engine under `src/lib/ai/` and `src/lib/server/`.
 
 ## Ground rules
 
-- Preserve the existing Next.js App Router + Firebase (Auth, Firestore)
-  architecture. Firestore is canonical; API mutations run through existing
+- QORVYNA uses Next.js App Router and self-hosted Supabase Auth/Postgres.
+  Firebase Auth and Firestore are retired; do not add Firebase runtime
+  dependencies or credentials. API mutations still require existing
   server routes and ownership/RBAC checks.
 - Never add secrets to source, tests, fixtures, or documentation. Use the
   existing environment variables and deployment secret stores.

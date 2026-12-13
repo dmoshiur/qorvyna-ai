@@ -17,11 +17,19 @@ QORVYNA AI's AgentOps layer instruments live AI orchestrations (`src/app/api/ai/
   - Rejects attempts to modify protected namespaces (`system.*`, `prompt.*`, `credentials.*`, `auth.*`, `token.*`, `secret.*`, `rbac.*`, `admin.*`) and writes immutable governance audit records.
 - **OpenTelemetry-Compatible Observability (`src/lib/agentops/telemetry.ts`)**:
   - Emits W3C-compatible 128-bit `traceId` and 64-bit `spanId` hierarchies (`agent.execution`, `gen_ai.chat`, `agent.tool.*`, `agent.fallback`) and exports OTLP/JSON (`resourceSpans` / `scopeSpans`) via `GET /api/agentops/telemetry?format=otlp`.
+  - When `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (full `/v1/traces` URL) or `OTEL_EXPORTER_OTLP_ENDPOINT` (collector base URL) is configured, completed executions are pushed to the collector as OTLP/JSON. Optional collector headers use the standard `OTEL_EXPORTER_OTLP_HEADERS` format. Export is disabled when neither endpoint is configured, limited to HTTPS in production, bounded by a 5-second timeout, and excludes direct user/conversation IDs and selected command/error payloads.
+  - MCP connector calls are recorded as governed tool spans with connector/operation, result, and duration metadata. Request arguments are not copied into trace attributes.
   - Scrubs bearer tokens, API keys (`gsk_`, `sk-`, `ghp_`, `github_pat_`, `AIza`, `AQ.Ab` Gemini auth keys), private keys, and optionally emails before persistence or export.
   - Supports configurable sampling/overhead and bounded retention pruning (`pruneRetention`) wired into `/api/jobs/maintenance`.
 - **Agent Evaluation & Token Economics (`src/lib/agentops/evaluation.ts`)**:
   - Computes task success/failure/circuit-trip rates, P50/P95 latency, per-model/provider token usage, tool reliability, and reproducible benchmark runs (`POST /api/agentops/evaluations`).
   - Clearly distinguishes `provider_reported` vs `estimated` vs `unpriced` token costs derived from `MODEL_REGISTRY`, and reports `roiEstimate: null` whenever verified baseline outcome data is absent.
+
+AgentOps execution listing also reports storage health. A process-memory backend is explicitly marked `volatile`; Firestore write failures are counted and surfaced in the control center so a deployment cannot appear durably healthy while writes are failing.
+
+### Optional n8n notifications
+
+Configure `N8N_AGENTOPS_WEBHOOK_URL` with an n8n Webhook node's HTTPS production URL, or an HTTP URL on the same machine using the numeric loopback address (`127.0.0.1` or `[::1]`), and set `N8N_AGENTOPS_WEBHOOK_SECRET` to a random secret of at least 32 characters. Configure the Webhook node's Header Auth credential to require `Authorization: Bearer <secret>`. Each terminal execution sends a signed `agentops.execution.ended` event with both bearer authentication and HMAC-SHA256 over `<timestamp>.<raw request body>`. The body contains status and aggregate metrics only; prompts, tool arguments, user IDs, and conversation IDs are excluded. Calls time out after 2.5 seconds and do not fail the agent execution if n8n is unavailable. Without both settings, no n8n request is made.
 
 ## 2. Built-in AI Terminal (`qsh`) & Coding Workspace (`src/lib/terminal/engine.ts`)
 - Accessible at `/terminal` (`src/app/(app)/terminal/page.tsx`) and backed by `/api/terminal`.

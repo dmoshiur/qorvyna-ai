@@ -6,7 +6,7 @@
 // timestamp are baked into the signature), and are stored as private
 // ("authenticated") assets — mirroring the old private-bucket model.
 
-import type { User } from "firebase/auth";
+import type { User } from "@/lib/auth/supabase-client";
 import { fbAuth } from "@/lib/firebase/client";
 
 export class RpcCallError extends Error {
@@ -189,7 +189,7 @@ export async function mintSessionCookie(
 /** Sign out everywhere: clear the cookie + Firebase client state + lifecycle/loop markers. */
 export async function signOutEverywhere(): Promise<void> {
   await fetch("/api/auth/session", { method: "DELETE", credentials: "same-origin" }).catch(() => {});
-  const { signOut } = await import("firebase/auth");
+  const { signOut } = await import("@/lib/auth/supabase-client");
   await signOut(fbAuth()).catch(() => {});
   try {
     const { clearOAuthFlowMarkers } = await import("@/lib/auth/oauth");
@@ -214,7 +214,7 @@ const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
  * the server — the same contract the Supabase/Firebase-Storage versions used.
  */
 export async function uploadOwnedFile(
-  folder: "security-screenshots" | "identity-documents" | "avatars" | "mirror-frames",
+  folder: "security-screenshots" | "identity-documents" | "avatars" | "mirror-frames" | "chat-attachments",
   file: File | Blob,
   filename?: string,
 ): Promise<string> {
@@ -232,6 +232,7 @@ export async function uploadOwnedFile(
     folder === "identity-documents" ? "identity" :
     folder === "avatars" ? "avatar" :
     folder === "mirror-frames" ? "mirror" :
+    folder === "chat-attachments" ? "chat-attachment" :
     "screenshot";
   const grantRes = await fetch("/api/upload-signature", {
     method: "POST",
@@ -275,4 +276,16 @@ export async function uploadOwnedFile(
     : `${grant.folder}/${uploaded.public_id}`;
   const ext = (uploaded.format || (mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg")).toLowerCase();
   return `${resolvedId}.${ext}`;
+}
+
+/** Store chat media through the authenticated QORVYNA server proxy. The THM
+ * integration key is never sent to the browser. */
+export async function uploadOwnedChatMedia(file: File): Promise<{ id: string; name: string; mimeType: string; size: number }> {
+  if (!fbAuth().currentUser) throw new RpcCallError("UNAUTHENTICATED", 401);
+  const form = new FormData();
+  form.append("file", file, file.name);
+  const response = await fetch("/api/chat/media", { method: "POST", body: form, credentials: "same-origin" });
+  const payload = await response.json().catch(() => ({})) as { media?: { id: string; name: string; mimeType: string; size: number }; error?: string };
+  if (!response.ok || !payload.media) throw new RpcCallError(payload.error ?? "MEDIA_UPLOAD_FAILED", response.status);
+  return payload.media;
 }

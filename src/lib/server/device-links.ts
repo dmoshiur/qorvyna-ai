@@ -24,7 +24,7 @@
 
 import "server-only";
 import crypto from "node:crypto";
-import { Timestamp } from "firebase-admin/firestore";
+import { Timestamp } from "@/lib/server/timestamp";
 import { nowTs, type Db } from "@/lib/firebase/admin";
 import type { SessionUser } from "@/lib/firebase/session";
 import { RpcError } from "@/lib/server/errors";
@@ -133,7 +133,9 @@ export async function createLinkInvitation(
     status: "pending",
     approvals: { owner: true, peer: false },
     created_at: nowTs(),
-    expires_at: Timestamp.fromMillis(expiresAt),
+    // Persist an explicit ISO timestamp. Firestore, the Supabase JSON store,
+    // and test/emulator adapters all round-trip this representation reliably.
+    expires_at: new Date(expiresAt).toISOString(),
     used_at: null,
     link_id: null,
   });
