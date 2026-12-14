@@ -7,6 +7,8 @@ import { chromium as playwright } from 'playwright-core';
 import chromium, { inflate } from '@sparticuz/chromium';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 
 // The bundled Linux runtime also works outside AWS; use its own shared libs.
@@ -17,12 +19,25 @@ if (process.platform === 'linux' && !process.env.AWS_EXECUTION_ENV) {
 }
 
 const base = process.env.BROWSER_BASE_URL || 'http://127.0.0.1:3000';
-const output = new URL('../artifacts/browser/', import.meta.url);
+const trustedOrigin = process.env.NEXT_PUBLIC_APP_URL || base;
+const output = fileURLToPath(new URL('../artifacts/browser/', import.meta.url));
 await mkdir(output, { recursive: true });
-const browser = await playwright.launch({ executablePath: await chromium.executablePath(), args: chromium.args, headless: true });
+const windowsBrowser = process.platform === 'win32'
+  ? [
+      join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    ].find(existsSync)
+  : undefined;
+if (process.platform === 'win32' && !windowsBrowser) {
+  throw new Error('Browser smoke needs Google Chrome or Microsoft Edge installed on Windows.');
+}
+const browser = windowsBrowser
+  ? await playwright.launch({ executablePath: windowsBrowser, args: ['--no-first-run', '--no-default-browser-check'], headless: true })
+  : await playwright.launch({ executablePath: await chromium.executablePath(), args: chromium.args, headless: true });
 const checks = [];
 const errors = [];
-let firebaseBrowserConfigured = false;
+let authBrowserConfigured = false;
 try {
   const context = await browser.newContext({ deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -33,7 +48,7 @@ try {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto(`${base}/login`, { waitUntil: 'networkidle' });
     const configured = await page.locator('#email').count() > 0;
-    firebaseBrowserConfigured = configured;
+    authBrowserConfigured = configured;
     if (configured) {
       await page.locator('#email').fill('browser-check@example.invalid');
       assert.equal(await page.locator('#email').inputValue(), 'browser-check@example.invalid');
@@ -43,9 +58,9 @@ try {
       assert.equal(await page.getByRole('button', { name: 'Retry' }).isVisible(), true);
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'horizontal overflow');
-    await page.screenshot({ path: new URL(`login-${viewport.name}.png`, output).pathname, fullPage: true });
+    await page.screenshot({ path: join(output, `login-${viewport.name}.png`), fullPage: true });
     if (configured) {
-      await page.getByRole('link', { name: 'Create one', exact: false }).click();
+      await page.getByRole('link', { name: /Create account/i }).click();
       await page.waitForURL('**/register');
       await page.locator('input[autocomplete="email"]').waitFor();
     } else {
@@ -78,11 +93,11 @@ try {
   }
   const modelTestSameOrigin = await fetch(`${base}/api/models/test`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: base },
+    headers: { 'Content-Type': 'application/json', Origin: trustedOrigin },
     body: JSON.stringify({ model_key: 'glm-4.7-flash' }),
   });
   assert.equal(modelTestSameOrigin.status, 401, 'Same-origin /api/models/test must require authentication');
-  checks.push('/api/models/test (same-origin): real HTTP 401');
+  checks.push('/api/models/test (configured origin): real HTTP 401');
 
   const modelTestCrossOrigin = await fetch(`${base}/api/models/test`, {
     method: 'POST',
@@ -93,7 +108,7 @@ try {
   checks.push('/api/models/test (cross-origin): real HTTP 403');
 
   const liveToken = await fetch(`${base}/api/voice/live-token`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base },
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: trustedOrigin },
     body: JSON.stringify({ language: 'bn-BD' }),
   });
   assert.equal(liveToken.status, 401);
@@ -144,7 +159,7 @@ try {
 
   const rpcUnauth = await fetch(`${base}/api/rpc`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: base },
+    headers: { 'Content-Type': 'application/json', Origin: trustedOrigin },
     body: JSON.stringify({ action: 'admin_email_status' }),
   });
   assert.equal(rpcUnauth.status, 401);
@@ -162,6 +177,6 @@ try {
   assert.equal(typeof healthBody.ok, 'boolean');
   checks.push(`health endpoint: HTTP ${health.status}, ok=${healthBody.ok}; local service credentials not supplied`);
   assert.deepEqual(errors, [], 'uncaught browser errors');
-  await writeFile(new URL('results.json', output), JSON.stringify({ checkedAt: new Date().toISOString(), base, authenticatedWorkflowsTested: false, firebaseBrowserConfigured, checks, browserErrors: errors }, null, 2));
+  await writeFile(join(output, 'results.json'), JSON.stringify({ checkedAt: new Date().toISOString(), base, authenticatedWorkflowsTested: false, authBrowserConfigured, checks, browserErrors: errors }, null, 2));
   console.log(checks.join('\n'));
 } finally { await browser.close(); }

@@ -4,6 +4,8 @@ import { isQorvynaIdentityQuestion, removeVoiceModelIntroduction } from "@/lib/v
 describe("QORVYNA voice identity", () => {
   it("recognizes direct identity questions in English and Bangla", () => {
     expect(isQorvynaIdentityQuestion("Who are you?" )).toBe(true);
+    expect(isQorvynaIdentityQuestion("what ur name" )).toBe(true);
+    expect(isQorvynaIdentityQuestion("what your name?" )).toBe(true);
     expect(isQorvynaIdentityQuestion("তুমি কে?" )).toBe(true);
     expect(isQorvynaIdentityQuestion("Explain photosynthesis" )).toBe(false);
   });

@@ -61,7 +61,7 @@ type AggregatedMetrics = {
 };
 
 type StorageHealth = {
-  backend: "firestore" | "memory" | "unknown";
+  backend: "supabase" | "memory" | "unknown";
   persistence: "durable" | "volatile" | "degraded" | "unknown";
   failedWrites?: number;
   lastFailureAt?: number;

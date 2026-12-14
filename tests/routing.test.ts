@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { internalLocation, isAuthPage, isPublic, pathMatches, postAuthDestination } from "../src/lib/routing";
+import { internalLocation, isAuthPage, isPublic, isStaticAssetPath, pathMatches, postAuthDestination } from "../src/lib/routing";
 
 describe("pathMatches", () => {
   it("treats '/' as exact — never a prefix of every URL", () => {
@@ -64,25 +64,25 @@ describe("internalLocation", () => {
   });
 });
 
-describe("middleware static-asset exclusions", () => {
+describe("public static assets", () => {
   // The matcher in src/middleware.ts must let static files through untouched.
   // Googlebot fetches the Search Console verification file logged out — a
   // 307 to /login fails HTML-file verification, so `.html` must be excluded.
   const source = readFileSync(path.resolve(__dirname, "../src/middleware.ts"), "utf8");
-  const literal = source.match(/matcher:\s*\[\s*("(?:[^"\\]|\\.)*")/)?.[1] ?? '""';
-  const matcher = new RegExp(`^${JSON.parse(literal)}$`);
-
-  it("excludes .html files (Google site verification) and sw.js from auth redirects", () => {
-    expect(matcher.test("/google2c32b414ac39f412.html")).toBe(false);
-    expect(matcher.test("/sw.js")).toBe(false);
-    expect(matcher.test("/audio/live-capture.js")).toBe(false);
-    expect(matcher.test("/audio/private-page")).toBe(true);
-    expect(matcher.test("/site.webmanifest")).toBe(false);
+  it("serves scripts, styles, verification files, and live audio without a session", () => {
+    for (const asset of ["/google2c32b414ac39f412.html", "/sw.js", "/audio/live-capture.js", "/styles.css", "/site.webmanifest", "/_next/static/chunks/app.js"]) {
+      expect(isStaticAssetPath(asset), asset).toBe(true);
+    }
   });
 
-  it("still guards page routes", () => {
-    expect(matcher.test("/chat")).toBe(true);
-    expect(matcher.test("/dashboard")).toBe(true);
+  it("does not classify private routes or APIs as static files", () => {
+    for (const route of ["/chat", "/dashboard", "/audio/private-page", "/api/rpc"]) {
+      expect(isStaticAssetPath(route), route).toBe(false);
+    }
+  });
+
+  it("keeps the static pass-through before the auth redirect", () => {
+    expect(source.indexOf("isStaticAssetPath(pathname)")).toBeLessThan(source.indexOf("if (!valid && !isPublic(pathname))"));
   });
 
   it("does not bounce /admin from unverified JWT admin claims", () => {

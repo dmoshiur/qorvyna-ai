@@ -402,11 +402,17 @@ export const DOC_SECTIONS: DocSection[] = [
         "Press Start and allow the browser microphone or camera permission when prompted.",
         "Speak naturally; end the session from its controls when finished.",
       ]},
+      { t: "h2", text: "Hands-free local voice" },
+      { t: "ol", items: [
+        "Choose Continue, select Adaptive for Bengali and English detection (or choose a fixed language), then select Start voice.",
+        "Speak normally. QORVYNA sends the turn automatically after a short pause, then listens again after its spoken reply.",
+        "Use End conversation to finish; Stop is available while QORVYNA is thinking or speaking.",
+      ]},
       { t: "h2", text: "What to expect" },
       { t: "ul", items: [
         "Live voice requires the deployment's Gemini Live configuration and network access. If it is not configured, the app reports that instead of starting a live session.",
-        "The separate local voice mode depends on the local speech-recognition and speech-synthesis services being installed and running.",
-        "Language detection and voice quality can vary. If recognition is wrong, correct the transcript or choose a supported language where the control is available.",
+        "Local voice uses Whisper for transcription, the configured small local model for replies, and Piper for speech when those server-PC services are online. It does not save recording audio.",
+        "Adaptive mode leaves transcription language detection automatic. If it mishears a phrase, try the Bengali or English choice and speak again.",
         "Live voice is separate from chat history and does not run Agent tools. Avoid speaking secrets into the microphone.",
       ]},
     ],
@@ -418,7 +424,7 @@ export const DOC_SECTIONS: DocSection[] = [
       { t: "p", text: "QORVYNA can connect selected services to the assistant through MCP (Model Context Protocol). Activepieces provides an app catalog and runs its own connected-app credentials and actions." },
       { t: "h2", text: "Connect an app through Activepieces" },
       { t: "ol", items: [
-        "In Chat, open + and choose Apps.",
+        "In Chat, select the Connected apps plug icon beside the prompt box.",
         "Connect your Activepieces account if the connection step appears.",
         "Choose Connect beside the app you want and complete that app's own authorization in Activepieces.",
         "Return to QORVYNA and confirm the connector and its available tools show as connected.",

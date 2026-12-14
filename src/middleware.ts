@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/lib/firebase/session-shared";
-import { internalLocation, isAuthPage, isPublic } from "@/lib/routing";
+import { internalLocation, isAuthPage, isPublic, isStaticAssetPath } from "@/lib/routing";
 
 // Edge-runtime routing guard.
 //
@@ -120,7 +120,7 @@ export async function middleware(request: NextRequest) {
     if (!value) continue;
     try { platformHosts.add(new URL(value.trim()).hostname.toLowerCase()); } catch { /* ignore invalid host config */ }
   }
-  if (platformHosts.has(host) && (pathname.startsWith("/_next/") || /\.(?:svg|png|jpe?g|gif|webp|ico|webmanifest|json|txt|xml|html|woff2?)$/i.test(pathname))) {
+  if (platformHosts.has(host) && isStaticAssetPath(pathname)) {
     return NextResponse.next();
   }
   if (!platformHosts.has(host) && !host.endsWith(".localhost") && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {

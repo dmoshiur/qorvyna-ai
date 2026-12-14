@@ -30,7 +30,7 @@ export type ExecutionFilter = {
 };
 
 export interface AgentOpsStorage {
-  getHealth?(): { backend: "firestore" | "memory" | "unknown"; persistence: "durable" | "volatile" | "degraded" | "unknown"; failedWrites?: number; lastFailureAt?: number };
+  getHealth?(): { backend: "supabase" | "memory" | "unknown"; persistence: "durable" | "volatile" | "degraded" | "unknown"; failedWrites?: number; lastFailureAt?: number };
   /** Persist an atomic runtime event and fold it into the live record. */
   recordEvent(event: AgentOpsEvent): Promise<void>;
   /** Upsert a full execution record (used by the engine after folding). */
@@ -123,7 +123,7 @@ export function emptyExecutionRecord(executionId: string): ExecutionRecord {
 /**
  * Process-local store. Suitable for dev, tests, and serverless warm pools.
  * Not durable across processes — production deployments should configure
- * Firestore (see firestore-storage.ts). Bounds memory with a max capacity.
+ * Supabase (see the document-compatibility storage adapter). Bounds memory with a max capacity.
  */
 export class InMemoryAgentOpsStorage implements AgentOpsStorage {
   getHealth() { return { backend: "memory" as const, persistence: "volatile" as const }; }

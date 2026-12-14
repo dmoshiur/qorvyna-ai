@@ -82,7 +82,7 @@ flowchart LR
   Engine --> Agent[Agent orchestrator]
   Agent --> Models[Configured model routes]
   Agent --> Tools[Permissioned tool gateway]
-  Engine --> Store[Firestore storage adapter]
+  Engine --> Store[Supabase PostgreSQL document adapter]
   Engine --> Trace[OpenTelemetry span adapter]
   Trace --> Export[OTLP JSON export]
   Engine -. optional signed event delivery .-> N8N[n8n workflow]
@@ -120,7 +120,7 @@ secret are configured on the server.
 | Human control | The governance UI exposes supported pause, resume, cancel, and approval paths with server-side checks. | `src/app/api/agentops/executions/route.ts`, `src/app/api/agentops/executions/[id]/control/route.ts` |
 | Trace export | Execution records are converted to parent/child spans and OTLP-compatible JSON. | `src/lib/agentops/telemetry.ts`, `src/app/api/agentops/telemetry/route.ts` |
 | Evaluation and economics | The same dataset cases run sequentially against up to three enabled models; reports include pass rate, latency, token usage, cost estimates, and ROI only when a baseline/value is supplied. | `src/app/api/agentops/evaluations/route.ts`, `src/lib/agentops/evaluation.ts`, `src/components/agentops/agentops-control-center.tsx` |
-| Durable storage | Firestore persistence is used when available; degraded/volatile state is reported to operators. | `src/lib/agentops/firestore-storage.ts`, `src/lib/agentops/server.ts` |
+| Durable storage | AgentOps uses Supabase PostgreSQL through the server-side document compatibility adapter; degraded/volatile state is reported to operators. | `src/lib/server/supabase-document-store.ts`, `src/lib/agentops/firestore-storage.ts`, `src/lib/agentops/server.ts` |
 | n8n delivery | Signed AgentOps summaries can be sent to an explicitly configured n8n webhook. | `src/lib/agentops/n8n-webhook.ts` |
 | Native workflow automation | User-owned manual and scheduled automations validate tool actions, gate unattended actions to low-risk tools, claim runs transactionally, and persist run/audit history. | `src/lib/server/automations.ts`, `src/lib/automation-schedule.ts` |
 | RAG and metadata GraphRAG | Native BM25-style lexical retrieval, explicit one-hop metadata graph expansion, bounded multi-step agentic retrieval in Agent mode, and Jina Reader for up to two user-supplied public URLs. | `docs/specs/baseline/05-rag.md`, `src/lib/server/rag.ts`, `src/lib/server/jina-reader.ts`, `src/app/api/ai/route.ts` |
@@ -187,10 +187,10 @@ complete quality rubric.
 1. Follow the local setup and deployment instructions in the root README and
    `DEPLOYMENT_GUIDE.md`.
 2. Configure credentials only through environment variables or deployment
-   secret storage. Never put API keys, Firebase private keys, or webhook
+   secret storage. Never put API keys, service-role keys, or webhook
    signing secrets in the repository, screenshots, demo video, or prompts.
-3. Configure Firebase Admin and a model provider before evaluating durable
-   runs. Configure n8n URL and signing secret only if demonstrating webhook
+3. Configure the private Supabase service connection and a model provider
+   before evaluating durable runs. Configure n8n URL and signing secret only if demonstrating webhook
    delivery.
 4. Use the AgentOps control centre and `/api/agentops` routes to verify live
    behavior. Health or configuration status alone is not proof that a
@@ -200,14 +200,16 @@ complete quality rubric.
 
 ### Validation status for this checkout
 
-TypeScript type-checking passes, and the focused voice, GitHub review, and push-
-safety checks pass (25 tests). The complete suite is not green: the latest run
-reported 219 failures out of 1,891 tests, including auth/storage mock and
-environment-dependent failures. The isolated Windows production build also
-stops with `EACCES` while scanning a generated user-site `node_modules/.bin`
-directory under `hosted-sites`. This build has not been deployed; the live site
-does not include these latest local UI and voice changes. Resolve the build
-scan and rerun the full suite before claiming a production-verified release.
+On 14 Dec 2026, type-checking passed and an isolated Windows production build
+completed successfully. The build was activated on the local production task;
+the local and public health, chat page, Paper Nest URL and its CSS/JavaScript
+assets returned HTTP 200. The focused routing, voice-response, media-policy and
+deployment-status checks pass (38 tests). Local Whisper, Piper and Ollama health
+endpoints also responded successfully. These checks do not prove that a user
+completed an authenticated Agent build or Gemini Live session. The full suite
+was not run during this release check; a previous recorded full-suite run had
+219 failures out of 1,891. Do not describe the complete suite or every feature
+as bug-free until that run is repaired and representative user workflows pass.
 
 ## Current gaps to close before claiming full coverage
 

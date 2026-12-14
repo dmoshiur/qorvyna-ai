@@ -1,9 +1,9 @@
 // =============================================================================
-// QORVYNA AI — Firestore-backed AgentOps storage (server-only).
+// QORVYNA AI — Supabase-backed AgentOps storage using the legacy document API (server-only).
 //
-// Used in production when Firebase Admin is configured. Falls back to the
-// in-memory store (see storage.ts) when Admin is unavailable so the engine
-// always works (dev, tests, local preview). All writes are best-effort and
+// The adminDb compatibility boundary resolves to SupabaseDocumentStore in the
+// current deployment. The in-memory store is used when Supabase is unavailable.
+// All writes are best-effort and
 // never throw into the caller's request path.
 // =============================================================================
 
@@ -30,13 +30,11 @@ const COL_DATASETS = "agentops_datasets";
 const COL_RUNS = "agentops_runs";
 const COL_MEMORY = "agentops_memory";
 
-// AgentOps records contain optional span timestamps and metadata. Firestore's
-// Admin SDK rejects `undefined` anywhere in a document, so strip it without
-// changing Dates/Timestamps or other SDK value objects.
-function firestoreSafe(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(firestoreSafe).filter((item) => item !== undefined);
+// Keep persisted JSON serializable and omit undefined optional values.
+function documentSafe(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(documentSafe).filter((item) => item !== undefined);
   if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
-    return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, firestoreSafe(item)]));
+    return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, documentSafe(item)]));
   }
   return value;
 }
@@ -50,7 +48,7 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
 
   getHealth() {
     return {
-      backend: "firestore" as const,
+      backend: "supabase" as const,
       persistence: this.lastWriteFailed ? "degraded" as const : "durable" as const,
       failedWrites: this.failedWrites,
       ...(this.lastFailureAt ? { lastFailureAt: this.lastFailureAt } : {}),
@@ -61,7 +59,7 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
     this.failedWrites += 1;
     this.lastFailureAt = Date.now();
     this.lastWriteFailed = true;
-    console.warn("[QORVYNA AgentOps] Firestore write failed", error instanceof Error ? error.message.slice(0, 160) : "unknown error");
+    console.warn("[QORVYNA AgentOps] Supabase write failed", error instanceof Error ? error.message.slice(0, 160) : "unknown error");
   }
 
   private noteWriteSuccess(): void { this.lastWriteFailed = false; }
@@ -77,7 +75,7 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
         .collection(COL_EXEC)
         .doc(record.executionId)
         .set(
-          firestoreSafe({
+          documentSafe({
             ...record,
             // keep arrays bounded in the doc
             steps: record.steps.slice(-200),
@@ -115,7 +113,7 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
         : 50;
       // Read only the newest page. Fetching 500 documents on every dashboard
       // poll exhausted the project's Firestore read quota. The userId +
-      // startedAt composite index is defined in firestore.indexes.json.
+      // startedAt composite index is defined in the database query schema.
       if (filter.userId) query = query.where("userId", "==", filter.userId);
       else if (filter.conversationId) query = query.where("conversationId", "==", filter.conversationId);
       const snap = await query.orderBy("startedAt", "desc").limit(limit).get();
@@ -170,7 +168,7 @@ export class FirestoreAgentOpsStorage implements AgentOpsStorage {
       await this.db
         .collection(COL_SPANS)
         .doc(`${span.traceId}_${span.spanId}`)
-        .set(firestoreSafe(span) as FirebaseFirestore.DocumentData, { merge: true });
+        .set(documentSafe(span) as FirebaseFirestore.DocumentData, { merge: true });
       this.noteWriteSuccess();
     } catch (error) {
       this.noteWriteFailure(error);

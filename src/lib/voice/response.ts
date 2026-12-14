@@ -1,7 +1,7 @@
 /** Voice identity is a product promise, so answer direct identity questions
  * deterministically instead of letting a small model claim its own provider. */
 export function isQorvynaIdentityQuestion(text: string): boolean {
-  return /(?:\bwho\s+are\s+you\b|\bwhat(?:'s|\s+is)\s+your\s+name\b|\bidentify\s+yourself\b|\bwho\s+am\s+i\s+speaking\s+to\b|তুমি\s+কে|আপনি\s+কে|তোমার\s+নাম\s+কি|আপনার\s+নাম\s+কি|নিজের\s+পরিচয়\s+দাও|নিজের\s+পরিচয়\s+দাও)/iu.test(text);
+  return /(?:\bwho\s+are\s+you\b|\bwhat(?:'s|\s+is)?\s+(?:your|ur)\s+name\b|\bidentify\s+yourself\b|\bwho\s+am\s+i\s+speaking\s+to\b|তুমি\s+কে|আপনি\s+কে|তোমার\s+নাম\s+কি|আপনার\s+নাম\s+কি|নিজের\s+পরিচয়\s+দাও|নিজের\s+পরিচয়\s+দাও)/iu.test(text);
 }
 
 /** Drop an unsolicited model/provider self-introduction from spoken output. */

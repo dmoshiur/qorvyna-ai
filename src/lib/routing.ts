@@ -64,6 +64,14 @@ export function pathMatches(path: string, entry: string): boolean {
   return clean === entry || clean.startsWith(`${entry}/`);
 }
 
+const PUBLIC_ASSET_EXTENSION = /\.(?:avif|bmp|css|csv|eot|gif|htm|html|ico|jpe?g|js|json|map|m4a|mp3|mp4|otf|pdf|png|svg|ttf|txt|wasm|wav|webm|webmanifest|webp|woff2?|xml)$/i;
+
+/** Static files contain no session data and must not be replaced by a login page. */
+export function isStaticAssetPath(path: string): boolean {
+  const pathname = String(path ?? "").split(/[?#]/, 1)[0] || "/";
+  return pathname.startsWith("/_next/") || PUBLIC_ASSET_EXTENSION.test(pathname);
+}
+
 export function isPublic(path: string): boolean {
   return PUBLIC_PATHS.some((p) => pathMatches(path, p));
 }
