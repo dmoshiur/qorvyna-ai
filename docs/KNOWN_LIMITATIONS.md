@@ -1,6 +1,7 @@
 # QORVYNA — verified status and limitations
 
-Live release checks: 14 Dec 2026; full-suite rerun: 15 Dec 2026. This file
+Core live release checks: 14 Dec 2026; AgentOps documentation/UI update and
+health/doc recheck: 15 Dec 2026; full-suite rerun: 15 Dec 2026. This file
 distinguishes live checks from source-level capabilities. A health response or
 a passing mock test is not end-to-end proof.
 

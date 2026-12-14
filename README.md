@@ -73,7 +73,9 @@ been completed.
 On 14 Dec 2026, the self-hosted production site, public health endpoint,
 desktop/mobile browser smoke, focused routing/voice/media tests, local
 Whisper/Piper/Ollama health endpoints, TypeScript check, and isolated production
-build were verified. Agent health reported Arena AI `glm-5p3` at that time.
+build were verified. On 15 Dec, release v9 added the public AgentOps guide and
+corrected the storage warning; local and public health/docs were rechecked.
+Agent health reported Arena AI `glm-5p3` during the 14 Dec check.
 These checks do not establish a successful signed-in Agent build, a complete
 spoken Bengali conversation, full MCP provider authorization, or a green full
 test suite.

@@ -91,9 +91,11 @@ should remain independent of the QORVYNA web task.
 
 ## Current release evidence and gaps
 
-The 14 Dec 2026 release was checked on local port 3003 and the public origin.
-The browser smoke passed desktop/mobile responsive checks, auth/CSRF guards,
-offline recovery and the live-capture worklet. The Paper Nest project root and
-its CSS/JavaScript returned HTTP 200. A signed-in Agent build and a real live
-voice conversation were not verified in that release check. See
+The base release was checked on 14 Dec 2026 on local port 3003 and the public
+origin. Release v9 deployed on 15 Dec added the AgentOps guide and corrected
+the storage warning; local and public health and `/docs/agentops` were then
+rechecked. The browser smoke passed desktop/mobile responsive checks, auth/CSRF
+guards, offline recovery and the live-capture worklet. The Paper Nest project
+root and its CSS/JavaScript returned HTTP 200. A signed-in Agent build and a
+real live voice conversation remain unverified. See
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) before a public demo.
