@@ -195,7 +195,7 @@ const GREETING = /^(?:(?:hi|hello|hey|hola|yo|ok(?:ay)?|so|well|and|please|excus
 
 const WHO = [
   /^(?:who|what)\s+(?:are|r)\s+(?:you|u)(?:\s+exactly)?$/i,
-  /^(?:what(?:'s|\s+is)|tell\s+me|say)\s+your\s+name$/i,
+  /^(?:what(?:'s|\s+is)?|tell\s+me|say)\s+(?:your|ur)\s+name$/i,
   /^your\s+name$/i,
   /^(?:please\s+)?introduce\s+yourself$/i,
   /^tell\s+me\s+(?:about|who)\s+(?:yourself|you\s+are)$/i,
