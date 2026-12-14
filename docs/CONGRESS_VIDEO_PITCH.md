@@ -12,7 +12,7 @@ CloudCamp's submission policy calls for a 3-minute pitch that covers the problem
 
 ## 180-second narration and scene plan
 
-### 00:00–00:20 — The problem
+### 00:00–00:23 — The problem
 
 **Voiceover (Bangla):**
 AI এখন উত্তর দিতে পারে। কিন্তু একটি idea থেকে কাজ করা software বানানো, কাজের প্রতিটি ধাপ বোঝা, আর ভুল হলে নিরাপদে থামানো—এই পুরো পথটি এখনো অনেক builder-এর জন্য ছড়িয়ে-ছিটিয়ে থাকে। QORVYNA এই পথটাকে এক জায়গায় আনার চেষ্টা।
@@ -21,7 +21,7 @@ AI এখন উত্তর দিতে পারে। কিন্তু এ
 
 **Required evidence:** Use the genuine QORVYNA logo and current interface. Do not use CloudCamp branding.
 
-### 00:20–00:43 — Chat, in the user's language
+### 00:23–00:43 — Chat, in the user's language
 
 **Voiceover (Bangla):**
 শুরুটা Chat থেকে। ব্যবহারকারী বাংলায় বা ইংরেজিতে প্রশ্ন করতে পারেন, আর QORVYNA কথোপকথনের context ধরে উত্তর দেয়। এখানে শুধু উত্তর নয়—একই কাজের জায়গা থেকে user Agent mode ও project tools-এ যেতে পারেন।
@@ -32,7 +32,7 @@ AI এখন উত্তর দিতে পারে। কিন্তু এ
 
 **Required evidence:** A successful response from the live system; no pre-written answer pasted to look live.
 
-### 00:43–01:22 — Agent Builder, from request to files
+### 00:43–01:15 — Agent Builder workflow
 
 **Voiceover (Bangla):**
 কাজটি যদি website বা project বানানো হয়, Agent Builder request-টিকে build workflow-তে নেয়। পরিকল্পনা, file changes, dependency check, build ও validation—প্রতিটি ধাপের status দেখা যায়। Preview বা published link কেবল তখনই দেখাব, যখন এই run সত্যিই successful এবং link অন্য browser session থেকেও খোলে।
@@ -43,7 +43,7 @@ AI এখন উত্তর দিতে পারে। কিন্তু এ
 
 **Hard stop:** The currently inspected public chat's visible Builder run ended in `PROJECT_REVISION_CONFLICT`; the visible AgentOps list also has long-running build records. Do not use those as a success story. Re-record this scene only after a fresh run finishes successfully and its preview is verified. If it does not pass, use a truthful failure-and-recovery walkthrough or omit a success claim.
 
-### 01:22–02:02 — AgentOps, the evidence layer
+### 01:15–01:43 — AgentOps, the evidence layer
 
 **Voiceover (Bangla):**
 AgentOps execution-কে অদৃশ্য থাকতে দেয় না। এখানে completed run-এর outcome, model step, token count, latency, estimated cost, tool calls, retry ও circuit status দেখা যায়। খরচ estimate হলে সেটিকে estimate হিসেবেই দেখানো হয়। Run ব্যর্থ হলে সেটিও history-তে থাকে—সফল বলে সাজানো হয় না।
@@ -54,7 +54,7 @@ AgentOps execution-কে অদৃশ্য থাকতে দেয় না।
 
 **Required evidence:** Use a real completed trace. Redact user identifiers and do not claim the dashboard's sample totals represent a benchmark.
 
-### 02:02–02:35 — How it works, and its limits
+### 01:43–02:08 — How it works, and its limits
 
 **Voiceover (Bangla):**
 ভেতরে model routing-এর সঙ্গে bounded context ও rolling summary ব্যবহার হয়। Retrieval বর্তমানে lexical search এবং source metadata-র graph expansion-ভিত্তিক; এটিকে vector search বলা হচ্ছে না। Tool permission ও approval application-এর gateway-তে যাচাই হয়—model নিজে permission দিতে পারে না। Optional integration-এর status আলাদা করে দেখানো হয়; configured না হলে সেটিকে live বলা হয় না।
@@ -63,12 +63,12 @@ AgentOps execution-কে অদৃশ্য থাকতে দেয় না।
 
 **On-screen:** `BOUNDED CONTEXT` · `PERMISSION CHECKS` · `VISIBLE RUN HISTORY`
 
-### 02:35–03:00 — Outcome and next step
+### 02:08–02:28 — Outcome and next step
 
 **Voiceover (Bangla):**
 QORVYNA-র লক্ষ্য শুধু AI-কে উত্তর দিতে বলা নয়—builder-কে কাজ শুরু, অগ্রগতি দেখা, এবং ফলাফল যাচাই করার একটি পরিষ্কার পথ দেওয়া। পরের ধাপে আমরা task completion, build success rate, median latency এবং cost per task মাপব; baseline ছাড়া কোনো উন্নতির সংখ্যা দাবি করব না। QORVYNA—একটি prompt থেকে এমন ফল, যা দেখা, নিয়ন্ত্রণ ও উন্নত করা যায়।
 
-**Picture:** Show the verified working preview beside its originating completed run, then QORVYNA logo. End on: `FROM PROMPT TO PROOF` / `QORVYNA`.
+**Picture in current cut:** Show next-step measurement categories and QORVYNA logo. Do not imply measured outcomes or a verified generated-site preview. Replace this with a real preview only after it is built and independently checked.
 
 ## Recording gate checklist
 
