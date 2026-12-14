@@ -4,17 +4,19 @@ import { useEffect, useMemo, useState } from "react";
 import { rpc } from "@/lib/client/api";
 import { Card, Spinner } from "@/components/ui";
 import { CloudflareQuotaPanel } from "@/components/admin/cloudflare-quota-panel";
-import { summarizeUsage, type UsageRow } from "@/lib/ai/usage-chart";
+import { summarizeTokenUsage, summarizeUsage, type UsagePeriod, type UsageRow } from "@/lib/ai/usage-chart";
 
 export function AiUsagePanel() {
   const [rows, setRows] = useState<UsageRow[] | null>(null);
   const [error, setError] = useState(false);
+  const [period, setPeriod] = useState<UsagePeriod>("daily");
 
   useEffect(() => {
     void rpc<UsageRow[]>("admin_ai_usage").then(setRows).catch(() => setError(true));
   }, []);
 
   const summary = summarizeUsage(rows ?? []);
+  const tokenSummary = summarizeTokenUsage(rows ?? [], period);
   const byUserModel = useMemo(() => {
     const grouped = new Map<string, { userId: string; name: string; email: string; model: string; calls: number; ok: number; prompt: number; completion: number; tokenReports: number; latency: number; latencyCount: number }>();
     for (const row of rows ?? []) {
@@ -42,11 +44,9 @@ export function AiUsagePanel() {
     }
     return [...grouped.values()].sort((a, b) => b.calls - a.calls).slice(0, 10);
   }, [rows]);
-  const chartModels = summary.models.slice(0, 5);
-  const colors = ["#18a8e0", "#eb9142", "#38a76d", "#ab70df", "#d16d8c"];
-  const max = Math.max(1, ...summary.days.flatMap((day) => chartModels.map((model) => day.models[model.model] ?? 0)));
-  const x = (index: number) => summary.days.length === 1 ? 300 : 20 + index * 560 / (summary.days.length - 1);
-  const y = (calls: number) => 145 - calls * 120 / max;
+  const chartMax = Math.max(1, ...tokenSummary.series.flatMap((bucket) => [bucket.promptTokens, bucket.completionTokens]));
+  const chartX = (index: number) => tokenSummary.series.length === 1 ? 300 : 28 + index * 544 / (tokenSummary.series.length - 1);
+  const chartY = (tokens: number) => 142 - tokens * 112 / chartMax;
   return (
     <div className="space-y-5">
       <CloudflareQuotaPanel />
@@ -54,19 +54,30 @@ export function AiUsagePanel() {
         <h1 className="font-display text-xl font-semibold text-ink">Model usage and performance</h1>
         <p className="mt-1 text-sm text-ink-2">Latest 500 gateway log entries. User identities, selected models, latency and token totals are shown; message contents are never included. Collaboration and final-answer entries can describe the same request.</p>
         {error ? <p role="alert" className="mt-4 text-sm text-danger">Usage data could not be loaded.</p> : !rows ? <div className="mt-4 flex items-center gap-2 text-ink-3"><Spinner /> Loading…</div> : rows.length === 0 ? <p className="mt-4 text-sm text-ink-3">No usage logs yet.</p> : <>
-          <h2 className="mt-5 text-sm font-semibold text-ink">Logged calls by model and UTC day</h2>
-          {summary.days.length ? <>
-            <svg viewBox="0 0 600 170" role="img" aria-label="Daily logged call trend by model; exact values follow below" className="mt-2 h-40 w-full rounded-lg border border-border bg-surface-2">
-              <line x1="20" y1="145" x2="580" y2="145" stroke="currentColor" opacity="0.25" />
-              {chartModels.map((model, series) => <g key={model.model}>
-                <polyline points={summary.days.map((day, index) => `${x(index)},${y(day.models[model.model] ?? 0)}`).join(" ")} fill="none" stroke={colors[series]} strokeWidth="3" />
-                {summary.days.map((day, index) => <circle key={day.day} cx={x(index)} cy={y(day.models[model.model] ?? 0)} r="3" fill={colors[series]}><title>{model.model} · {day.day}: {day.models[model.model] ?? 0} logged calls</title></circle>)}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold text-ink">Token usage</h2>
+            <div className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5" role="group" aria-label="Token usage time period">
+              {(["daily", "weekly", "monthly"] as const).map((value) => <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)} className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize ${period === value ? "bg-accent text-white" : "text-ink-2 hover:text-ink"}`}>{value}</button>)}
+            </div>
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[ ["Reported tokens", tokenSummary.totalTokens], ["Input tokens", tokenSummary.promptTokens], ["Output tokens", tokenSummary.completionTokens], ["Calls with usage", new Set((rows ?? []).filter((row) => typeof row.token_usage?.promptTokens === "number" || typeof row.token_usage?.completionTokens === "number").map((row) => row.id)).size] ].map(([label, value]) => <div key={String(label)} className="rounded-lg border border-border bg-surface-2 px-3 py-2"><dt className="text-[11px] text-ink-3">{label}</dt><dd className="mt-1 font-mono text-sm font-semibold text-ink">{Number(value).toLocaleString()}</dd></div>)}
+          </dl>
+          {tokenSummary.series.length ? <>
+            <svg viewBox="0 0 600 180" role="img" aria-label={`${period} prompt and completion token usage`} className="mt-3 h-44 w-full rounded-lg border border-border bg-surface-2">
+              <line x1="24" y1="142" x2="576" y2="142" stroke="currentColor" opacity="0.25" />
+              <polyline points={tokenSummary.series.map((bucket, index) => `${chartX(index)},${chartY(bucket.promptTokens)}`).join(" ")} fill="none" stroke="#18a8e0" strokeWidth="3" />
+              <polyline points={tokenSummary.series.map((bucket, index) => `${chartX(index)},${chartY(bucket.completionTokens)}`).join(" ")} fill="none" stroke="#ab70df" strokeWidth="3" />
+              {tokenSummary.series.map((bucket, index) => <g key={bucket.key}>
+                <circle cx={chartX(index)} cy={chartY(bucket.promptTokens)} r="3.5" fill="#18a8e0"><title>{bucket.label} · input: {bucket.promptTokens.toLocaleString()} tokens</title></circle>
+                <circle cx={chartX(index)} cy={chartY(bucket.completionTokens)} r="3.5" fill="#ab70df"><title>{bucket.label} · output: {bucket.completionTokens.toLocaleString()} tokens</title></circle>
+                {(index === 0 || index === tokenSummary.series.length - 1 || index === Math.floor(tokenSummary.series.length / 2)) ? <text x={chartX(index)} y="164" textAnchor="middle" className="fill-current text-[9px]">{period === "daily" ? bucket.key.slice(5) : bucket.label}</text> : null}
               </g>)}
             </svg>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-2">{chartModels.map((model, i) => <span key={model.model}><span aria-hidden="true" style={{ color: colors[i] }}>● </span>{model.model}</span>)}</div>
-            <p className="mt-1 text-xs text-ink-3">{summary.days[0].day} — {summary.days[summary.days.length - 1].day} · up to 5 most-used models shown · peak {max} calls/model/day</p>
-            <details className="mt-2 text-xs text-ink-2"><summary className="cursor-pointer">Daily values for charted models</summary><ul>{summary.days.map((day) => <li key={day.day}>{day.day}: {chartModels.map((model) => `${model.model} ${day.models[model.model] ?? 0}`).join(" · ")}</li>)}</ul></details>
-          </> : <p className="mt-2 text-xs text-ink-3">No valid dates recorded.</p>}
+            <div className="mt-2 flex flex-wrap gap-4 text-xs text-ink-2"><span><span aria-hidden="true" className="text-[#18a8e0]">● </span>Input</span><span><span aria-hidden="true" className="text-[#ab70df]">● </span>Output</span></div>
+            <p className="mt-1 text-xs text-ink-3">{period === "daily" ? "Last 30 logged days" : period === "weekly" ? "Last 12 logged weeks" : "Last 12 logged months"} · counts use provider-reported token usage only · latest 500 log entries</p>
+            <details className="mt-2 text-xs text-ink-2"><summary className="cursor-pointer">Values behind chart</summary><ul className="mt-1 space-y-1">{tokenSummary.series.map((bucket) => <li key={bucket.key}>{bucket.label}: input {bucket.promptTokens.toLocaleString()} · output {bucket.completionTokens.toLocaleString()} · {bucket.reportedCalls}/{bucket.calls} calls reported</li>)}</ul></details>
+          </> : <p className="mt-2 text-xs text-ink-3">No valid token-usage records in this sample.</p>}
           <h2 className="mt-7 text-sm font-semibold text-ink">AI activity by user</h2>
           <p className="mt-1 text-xs text-ink-3">Top users in this recent sample, with model counts. Each row represents a logged model call.</p>
           {topUsers.length ? <svg viewBox={`0 0 800 ${Math.max(100, topUsers.length * 34 + 20)}`} role="img" aria-label="Recent AI calls by user" className="mt-3 h-auto max-h-[360px] w-full rounded-lg border border-border bg-surface-2">

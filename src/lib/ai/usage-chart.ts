@@ -5,6 +5,57 @@ export type UsageRow = {
   token_usage?: { promptTokens: number | null; completionTokens: number | null };
 };
 
+export type UsagePeriod = "daily" | "weekly" | "monthly";
+
+export type TokenUsageBucket = {
+  key: string;
+  label: string;
+  promptTokens: number;
+  completionTokens: number;
+  calls: number;
+  reportedCalls: number;
+};
+
+/** Uses only provider-reported token counts; absent usage is never counted as zero. */
+export function summarizeTokenUsage(rows: UsageRow[], period: UsagePeriod) {
+  const buckets = new Map<string, TokenUsageBucket>();
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let promptReports = 0;
+  let completionReports = 0;
+
+  for (const row of rows) {
+    const timestamp = Date.parse(row.created_at);
+    if (!Number.isFinite(timestamp)) continue;
+    const date = new Date(timestamp);
+    const day = date.toISOString().slice(0, 10);
+    let key = day;
+    let label = day;
+    if (period === "weekly") {
+      const monday = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+      monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+      key = monday.toISOString().slice(0, 10);
+      label = `Week of ${key}`;
+    } else if (period === "monthly") {
+      key = day.slice(0, 7);
+      label = key;
+    }
+    const bucket = buckets.get(key) ?? { key, label, promptTokens: 0, completionTokens: 0, calls: 0, reportedCalls: 0 };
+    bucket.calls++;
+    const prompt = row.token_usage?.promptTokens;
+    const completion = row.token_usage?.completionTokens;
+    let hasTokens = false;
+    if (typeof prompt === "number" && Number.isFinite(prompt) && prompt >= 0) { bucket.promptTokens += prompt; promptTokens += prompt; promptReports++; hasTokens = true; }
+    if (typeof completion === "number" && Number.isFinite(completion) && completion >= 0) { bucket.completionTokens += completion; completionTokens += completion; completionReports++; hasTokens = true; }
+    if (hasTokens) bucket.reportedCalls++;
+    buckets.set(key, bucket);
+  }
+
+  const limit = period === "daily" ? 30 : 12;
+  const series = [...buckets.values()].sort((a, b) => a.key.localeCompare(b.key)).slice(-limit);
+  return { series, promptTokens, completionTokens, totalTokens: promptTokens + completionTokens, promptReports, completionReports };
+}
+
 export function summarizeUsage(rows: UsageRow[]) {
   const models = new Map<string, { model: string; calls: number; ok: number; latencySum: number; latencyCount: number; prompt: number; output: number; tokenReports: number; outputReports: number }>();
   const days = new Map<string, { calls: number; models: Record<string, number> }>();

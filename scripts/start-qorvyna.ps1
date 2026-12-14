@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $port = 3003
-$distDirectory = ".next-agentops-final14"
+$distDirectory = ".next-apps-release-20261214-v5"
 $distPath = Join-Path $repoRoot $distDirectory
 $env:QORVYNA_BUILD_DIST_DIR = $distDirectory
 $baseUrl = "http://127.0.0.1:$port"
@@ -50,8 +50,8 @@ try {
   }
 
   $node = (Get-Command node.exe -ErrorAction Stop).Source
-  $nextCli = Join-Path $repoRoot "node_modules\next\dist\bin\next"
-  if (-not (Test-Path -LiteralPath $nextCli)) { throw "Next.js executable not found at $nextCli." }
+  $nextBootstrap = Join-Path $PSScriptRoot "start-next-with-env.cjs"
+  if (-not (Test-Path -LiteralPath $nextBootstrap)) { throw "Next.js environment bootstrap not found at $nextBootstrap." }
 
   # Give published local projects a stable loopback port. Docker may reassign
   # an ephemeral host port when the engine restarts; the relay looks up the
@@ -103,7 +103,7 @@ try {
   $stdoutPath = Join-Path $logDirectory "server-output.log"
   $stderrPath = Join-Path $logDirectory "server-error.log"
   $serverProcess = Start-Process -FilePath $node `
-    -ArgumentList @($nextCli, "start", "--hostname", "127.0.0.1", "--port", "$port") `
+    -ArgumentList @($nextBootstrap, "start", "--hostname", "127.0.0.1", "--port", "$port") `
     -WorkingDirectory $repoRoot -WindowStyle Hidden `
     -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath `
     -PassThru -Wait

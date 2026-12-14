@@ -7,7 +7,40 @@ import { Badge, Card } from "@/components/ui";
 import { rpc } from "@/lib/client/api";
 import activepiecesApps from "@/data/activepieces-apps.json";
 
-const appCatalog = activepiecesApps as Array<{ name: string }>;
+type ActivepiecesApp = { name: string; pieceName: string; logoUrl: string; pieceId: string };
+const appCatalog = activepiecesApps as ActivepiecesApp[];
+const featuredAppNames = ["GitHub", "Gmail", "Google Drive", "Vercel"];
+const featuredApps = featuredAppNames
+  .map((name) => appCatalog.find((app) => app.name === name))
+  .filter((app): app is ActivepiecesApp => Boolean(app));
+const featuredIds = new Set(featuredApps.map((app) => app.pieceId));
+const orderedAppCatalog = [...featuredApps, ...appCatalog.filter((app) => !featuredIds.has(app.pieceId))];
+
+function logoForConnector(id: string): string | undefined {
+  const appName = id === "github_mcp" ? "GitHub"
+    : id === "google_drive_mcp" ? "Google Drive"
+      : id === "gmail_mcp" ? "Gmail"
+        : id === "activepieces_mcp" ? "Activepieces Platform" : undefined;
+  return appName ? appCatalog.find((app) => app.name === appName)?.logoUrl : undefined;
+}
+
+function ConnectorMark({ id, name }: { id: string; name: string }) {
+  const className = "h-5 w-5 shrink-0 rounded-sm object-contain";
+  const logo = id === "workspace_projects" ? "/brand/qorvyna-app-icon.svg" : logoForConnector(id);
+  if (logo) return <img src={logo} alt="" className={className} loading="lazy" />;
+  return <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-sky-500/10 text-[10px] font-bold text-sky-300" aria-hidden="true">{name.slice(0, 1)}</span>;
+}
+
+function AppLogo({ app }: { app: ActivepiecesApp }) {
+  return <span className="relative grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded bg-[var(--bg-subtle)] text-[9px] font-bold text-[var(--fg-muted)]" aria-hidden="true">
+    {app.name.slice(0, 1).toUpperCase()}
+    <img src={app.logoUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full bg-[var(--bg)] object-contain" onError={(event) => { event.currentTarget.style.display = "none"; }} />
+  </span>;
+}
+
+function MiniToggle({ checked, disabled, label, onChange }: { checked: boolean; disabled?: boolean; label: string; onChange: () => void }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={onChange} className={`relative h-5 w-9 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-40 ${checked ? "bg-emerald-500" : "bg-slate-600"}`}><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-[18px]" : "translate-x-0.5"}`} /></button>;
+}
 
 interface ConnectorDescriptor {
   id: string;
@@ -29,7 +62,7 @@ interface McpTool {
 
 type GithubAccount = { configured?: boolean; connected?: boolean; connection?: { login?: string } | null };
 
-export function McpConnectorsPanel() {
+export function McpConnectorsPanel({ compact = false }: { compact?: boolean }) {
   const [connectors, setConnectors] = useState<ConnectorDescriptor[]>([]);
   const [githubAccount, setGithubAccount] = useState<GithubAccount | null | undefined>(undefined);
   const [loaded, setLoaded] = useState(false);
@@ -53,7 +86,7 @@ export function McpConnectorsPanel() {
     : "/api/mcp/activepieces/connect";
   const matchingApps = useMemo(() => {
     const query = appSearch.trim().toLowerCase();
-    return query ? appCatalog.filter((app) => app.name.toLowerCase().includes(query)) : appCatalog;
+    return query ? orderedAppCatalog.filter((app) => app.name.toLowerCase().includes(query)) : orderedAppCatalog;
   }, [appSearch]);
   const parsedArguments = useMemo(() => {
     try {
@@ -123,6 +156,56 @@ export function McpConnectorsPanel() {
     if (Array.isArray(updated?.connectors)) setConnectors(updated.connectors);
   };
 
+  const disconnectGithub = async () => {
+    const response = await fetch("/api/github/status", { method: "DELETE", credentials: "same-origin" });
+    if (!response.ok) { setToolsError("DISCONNECT_FAILED"); return; }
+    setGithubAccount((current) => current ? { ...current, connected: false, connection: null } : current);
+    const updated = await fetch("/api/mcp/connectors", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+    if (Array.isArray(updated?.connectors)) setConnectors(updated.connectors);
+  };
+
+  if (compact) {
+    const rows = connectors.map((c) => {
+      const name = c.id === "activepieces_mcp" ? "Activepieces MCP" : c.id === "workspace_projects" ? "Projects" : c.id === "github_mcp" ? "GitHub" : c.id === "google_drive_mcp" ? "Google Drive" : c.id === "gmail_mcp" ? "Gmail" : c.label;
+      const connected = c.id === "github_mcp" ? githubAccount?.connected === true : c.status === "ready";
+      const canConnect = c.id === "activepieces_mcp" ? c.status === "not_connected"
+        : c.id === "github_mcp" ? !connected && githubAccount !== undefined && githubAccount !== null
+          : (c.id === "google_drive_mcp" || c.id === "gmail_mcp") && activepiecesReady;
+      const connectHref = c.id === "activepieces_mcp" ? "/api/mcp/activepieces/connect"
+        : c.id === "github_mcp" ? "/settings?tab=integrations#github-connection"
+          : activepiecesConnectHref;
+      const stateLabel = connected ? "Connected"
+        : c.id === "github_mcp" && githubAccount?.configured === true ? "Off"
+        : c.id === "github_mcp" && githubAccount?.configured === false ? "Connect account"
+          : c.id === "github_mcp" && githubAccount === null ? "Unavailable"
+            : c.status === "disabled" ? "Off"
+              : c.status === "not_configured" && activepiecesReady && (c.id === "google_drive_mcp" || c.id === "gmail_mcp") ? "Connect in Activepieces"
+                : c.status === "not_configured" ? "Setup needed" : "Not connected";
+      return <div key={c.id} className="flex min-h-9 items-center gap-2 rounded-lg border border-[var(--border)] px-2.5 py-1">
+        <ConnectorMark id={c.id} name={name} />
+        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold">{name}</span>
+        {connected && (c.id === "activepieces_mcp" || c.id === "github_mcp") ? <MiniToggle checked label={`Disconnect ${name}`} onChange={() => void (c.id === "activepieces_mcp" ? disconnect() : disconnectGithub())} />
+          : canConnect && (c.id === "google_drive_mcp" || c.id === "gmail_mcp") ? <a href={connectHref} target="_blank" rel="noreferrer" className="rounded-lg px-2.5 py-1.5 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/10">Connect</a>
+            : canConnect ? <Link href={connectHref} className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/10">Connect</Link>
+              : <span className="text-[10px] text-[var(--fg-muted)]">{stateLabel}</span>}
+      </div>;
+    });
+    const shownApps = appSearch.trim() ? matchingApps.slice(0, 40) : showAllApps ? matchingApps : matchingApps.slice(0, 4);
+    return <div className="space-y-2 p-0.5">
+      {connectionNotice ? <p role="status" className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-200">{connectionNotice}</p> : null}
+      <label className="flex h-9 items-center gap-2 rounded-xl border border-[var(--border)] px-2.5" htmlFor="app-connection-search-mini"><Search className="h-3.5 w-3.5 text-[var(--fg-muted)]" /><input id="app-connection-search-mini" value={appSearch} onChange={(event) => { setAppSearch(event.target.value); setShowAllApps(false); }} placeholder="Search apps" className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--fg-muted)]" /></label>
+      <div className="space-y-1">{loaded ? rows : <div className="flex items-center gap-2 py-2 text-xs text-[var(--fg-muted)]"><Loader2 className="h-4 w-4 animate-spin" /> Loading</div>}</div>
+      <div className="grid max-h-40 grid-cols-2 gap-1 overflow-y-auto pr-0.5">
+      {shownApps.map((app) => <a key={app.pieceId} href={activepiecesConnectHref} target="_blank" rel="noreferrer" title={`Open Activepieces to connect ${app.name}`} className="flex h-8 min-w-0 items-center gap-1.5 rounded-lg border border-[var(--border)] px-2 text-[10px] font-medium hover:bg-[var(--bg-subtle)]">
+          <AppLogo app={app} /><span className="min-w-0 flex-1 truncate">{app.name}</span><ExternalLink className="h-3 w-3 shrink-0 text-sky-300" />
+        </a>)}
+        {appSearch.trim() && matchingApps.length === 0 ? <p className="col-span-2 py-3 text-center text-xs text-[var(--fg-muted)]">No apps found</p> : null}
+      </div>
+      {!appSearch.trim() && matchingApps.length > 4 ? <button type="button" onClick={() => setShowAllApps((v) => !v)} className="text-left text-[11px] font-semibold text-sky-300">{showAllApps ? "Show fewer" : `View all ${appCatalog.length} apps`}</button> : null}
+      {toolsError ? <p role="alert" className="text-[11px] text-rose-300">{toolsError}</p> : null}
+    </div>;
+  }
+
   const runTool = async () => {
     if (!selected || !parsedArguments) return;
     setRunning(true);
@@ -174,7 +257,7 @@ export function McpConnectorsPanel() {
               const githubConnected = c.id === "github_mcp" && githubAccount?.connected === true;
               const ready = c.id === "github_mcp" ? githubConnected : c.status === "ready";
               const status = c.id === "github_mcp"
-                ? githubAccount === undefined ? "Checking" : githubAccount === null ? "Unavailable" : githubConnected ? `@${githubAccount.connection?.login || "Connected"}` : githubAccount.configured ? "Not connected" : "Setup needed"
+                ? githubAccount === undefined ? "Checking" : githubAccount === null ? "Unavailable" : githubConnected ? `@${githubAccount.connection?.login || "Connected"}` : "Connect account"
                 : c.status === "ready" ? "Connected" : c.status === "not_connected" ? "Not connected" : c.status === "disabled" ? "Off" : "Setup needed";
               return (
                 <div key={c.id} className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2">
@@ -187,8 +270,8 @@ export function McpConnectorsPanel() {
                   {c.id === "activepieces_mcp" && c.status === "ready" ? (
                     <a href={c.applicationUrl || "https://automation.thamjj13.top/connections"} target="_blank" rel="noreferrer" className="shrink-0 rounded-md border border-[var(--border)] px-2.5 py-1 text-[10px] font-semibold hover:bg-[var(--bg-subtle)]">Apps</a>
                   ) : null}
-                  {c.id === "github_mcp" && !githubConnected && githubAccount?.configured ? (
-                    <Link href="/api/github/connect?next=%2Fchat%3Fmode%3Dagent" className="shrink-0 rounded-md border border-[var(--border)] px-2.5 py-1 text-[10px] font-semibold hover:bg-[var(--bg-subtle)]">Connect</Link>
+                  {c.id === "github_mcp" && !githubConnected && githubAccount !== undefined && githubAccount !== null ? (
+                    <Link href="/settings?tab=integrations#github-connection" className="shrink-0 rounded-md border border-[var(--border)] px-2.5 py-1 text-[10px] font-semibold hover:bg-[var(--bg-subtle)]">Connect</Link>
                   ) : null}
                   {c.id === "github_mcp" && githubConnected ? (
                     <Link href="/chat?mode=agent&github=connected" className="shrink-0 rounded-md border border-[var(--border)] px-2.5 py-1 text-[10px] font-semibold hover:bg-[var(--bg-subtle)]">Open</Link>
@@ -209,8 +292,8 @@ export function McpConnectorsPanel() {
             </label>
             <div className={`mt-2 grid gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 ${showAllApps || appSearch.trim() ? "max-h-80" : ""}`}>
               {(showAllApps || appSearch.trim() ? matchingApps : matchingApps.slice(0, 8)).map((app) => (
-                <div key={app.name} className="flex min-w-0 items-center gap-2 rounded-md border border-[var(--border)] px-2 py-1.5">
-                  <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded bg-[var(--bg-subtle)] text-[10px] font-semibold text-[var(--fg-muted)]">{app.name.slice(0, 1).toUpperCase()}</span>
+                <div key={app.pieceId} className="flex min-w-0 items-center gap-2 rounded-md border border-[var(--border)] px-2 py-1.5">
+                  <AppLogo app={app} />
                   <span className="min-w-0 flex-1 truncate text-[11px] font-medium" title={app.name}>{app.name}</span>
                   {activepiecesReady ? (
                     <a href={activepiecesConnectHref} target="_blank" rel="noreferrer" aria-label={`Open app connections to connect ${app.name}`} className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/10">

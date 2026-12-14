@@ -66,7 +66,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 server-side and never sent to AI models.
               </p>
             </div>
-            <div className="space-y-4">
+            <div id="github-connection" className="space-y-4 scroll-mt-6">
               <GithubConnection />
             </div>
           </div>
