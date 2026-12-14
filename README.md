@@ -74,14 +74,16 @@ On 14 Dec 2026, the self-hosted production site, public health endpoint,
 desktop/mobile browser smoke, focused routing/voice/media tests, local
 Whisper/Piper/Ollama health endpoints, TypeScript check, and isolated production
 build were verified. On 15 Dec, release v9 added the public AgentOps guide and
-corrected the storage warning; local and public health/docs were rechecked.
-Agent health reported Arena AI `glm-5p3` during the 14 Dec check.
+corrected the storage warning; v10 made local Whisper opt-in by endpoint
+configuration while preserving hosted-provider fallback. Local/public health,
+docs, and desktop/mobile browser smoke were rechecked. Agent health reported
+Arena AI `glm-5p3` during the 14 Dec check.
 These checks do not establish a successful signed-in Agent build, a complete
 spoken Bengali conversation, full MCP provider authorization, or a green full
 test suite.
 
-The latest full test run on 15 Dec 2026 reported 1,765 passing and 134 failing
-tests out of 1,899 across 31 test files. Failures include Firebase-era
+The latest full test run on 15 Dec 2026 reported 1,770 passing and 130 failing
+tests out of 1,900 across 28 test files. Failures include Firebase-era
 auth mocks, retired model-routing assumptions, old domain expectations, and
 provider cases that still need independent triage. See
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) for the current

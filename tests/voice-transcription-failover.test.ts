@@ -85,4 +85,13 @@ describe("voice transcription for the composer", () => {
     expect(result.status).toBe(503);
     expect(String(result.data.error)).toMatch(/NOT_CONFIGURED/);
   });
+
+  it("does not silently send local-only audio to a hosted provider", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const result = await post(recording({ local_only: "1" }));
+    expect(result.status).toBe(503);
+    expect(result.data.error).toBe("LOCAL_VOICE_NOT_CONFIGURED");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

@@ -51,8 +51,8 @@ Chrome or Edge on Windows. It checks public/auth boundary behavior and
 responsive pages; it does not log in or test a complete Agent build, provider
 OAuth, microphone conversation, or third-party connector action.
 
-As of 15 Dec 2026, the full suite has 134 failures in 31 files (1,765 passing
-of 1,899 tests). Do not treat the test gate as passed; see
+As of v10 on 15 Dec 2026, the full suite has 130 failures in 28 files (1,770
+passing of 1,900 tests). Do not treat the test gate as passed; see
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md). The focused tests,
 typecheck, browser smoke and isolated production build passed for the current
 release.
@@ -92,10 +92,10 @@ should remain independent of the QORVYNA web task.
 ## Current release evidence and gaps
 
 The base release was checked on 14 Dec 2026 on local port 3003 and the public
-origin. Release v9 deployed on 15 Dec added the AgentOps guide and corrected
-the storage warning; local and public health and `/docs/agentops` were then
-rechecked. The browser smoke passed desktop/mobile responsive checks, auth/CSRF
-guards, offline recovery and the live-capture worklet. The Paper Nest project
-root and its CSS/JavaScript returned HTTP 200. A signed-in Agent build and a
-real live voice conversation remain unverified. See
+origin. Release v9 on 15 Dec added the AgentOps guide and corrected the storage
+warning. Release v10 corrected local/hosted speech routing; local Whisper
+health, public and local health, `/docs/agentops`, and desktop/mobile browser
+smoke were rechecked. The Paper Nest project root and its CSS/JavaScript
+returned HTTP 200. A signed-in Agent build and a real live voice conversation
+remain unverified. See
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) before a public demo.

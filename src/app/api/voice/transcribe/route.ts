@@ -193,12 +193,16 @@ export async function POST(req: NextRequest) {
   const groqKey = keyPresent(process.env.GROQ_API_KEY);
   const openaiKey = keyPresent(process.env.OPENAI_API_KEY);
   const cfCreds = cloudflareCredentials();
-  const localWhisperUrl = process.env.QORVYNA_LOCAL_WHISPER_URL?.trim() || "http://127.0.0.1:8081";
+  // Local speech is optional. Only try it when the deployment explicitly
+  // configured the endpoint; a baked-in loopback default made deployments
+  // without Whisper appear configured and delayed the hosted-provider fallback.
+  const localWhisperUrl = process.env.QORVYNA_LOCAL_WHISPER_URL?.trim() || "";
   const hasProvider = Boolean(localWhisperUrl || groqKey || openaiKey || cfCreds);
   if (!hasProvider) return NextResponse.json({ error: "VOICE_TRANSCRIPTION_NOT_CONFIGURED" }, { status: 503 });
 
   const form = await req.formData().catch(() => null);
   const localOnly = String(form?.get("local_only") ?? "") === "1";
+  if (localOnly && !localWhisperUrl) return NextResponse.json({ error: "LOCAL_VOICE_NOT_CONFIGURED" }, { status: 503 });
   const languageHint = whisperLanguageHint(typeof form?.get("language") === "string" ? String(form.get("language")) : "");
   const wantsStorage = String(form?.get("store") ?? "1") !== "0";
   const storageReady = isCloudinaryConfigured();
@@ -266,7 +270,8 @@ export async function POST(req: NextRequest) {
   let usedModel = "whisper-large-v3-turbo";
 
   try {
-    const attempts: Array<{ model: string; run: () => Promise<Transcription> }> = [{
+    const attempts: Array<{ model: string; run: () => Promise<Transcription> }> = [];
+    if (localWhisperUrl) attempts.push({
       model: "whisper.cpp-base",
       run: () => transcribeViaLocalWhisper({
         baseUrl: localWhisperUrl,
@@ -276,7 +281,7 @@ export async function POST(req: NextRequest) {
         language: languageHint,
         signal: req.signal,
       }),
-    }];
+    });
     if (!localOnly && groqKey) {
       const model = process.env.GROQ_AUDIO_MODEL?.trim() || "whisper-large-v3-turbo";
       attempts.push({
