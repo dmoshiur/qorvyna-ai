@@ -10,6 +10,19 @@ CloudCamp's submission policy calls for a 3-minute pitch that covers the problem
 - **Visual direction:** CloudCamp's event page uses a near-black/navy frame, deep green field, strong uppercase headlines, fine orbital/grid lines and restrained emerald highlights. Use that visual rhythm as a reference only. Retain QORVYNA's own logo and cyan/blue/violet accents; do not use CloudCamp's logo or imply endorsement.
 - **Editing:** Screen-first, precise cuts, short callouts, restrained transitions and quiet instrumental bed under narration. Keep subtitles inside mobile-safe margins. No stock people, fake dashboards, fabricated KPIs or AI-generated screenshots of product UI.
 
+## Reference video review and recut decision
+
+The linked earlier QORVYNA video is a **format reference**, not the final submission cut. Its useful structure is a short Bangla voiceover over real product screens: open Chat, send a prompt, show the response, switch to the builder, and show the resulting project. Keep that direct, understandable walkthrough style. Replace its old host and older UI with the current `qorvyna.online` experience and the latest verified features. The current motion-graphics-heavy export is also only a review draft; it does not replace a current end-to-end product walkthrough.
+
+### What the updated recording should show
+
+1. **Current Chat:** On `qorvyna.online`, submit one short Bangla prompt and show its real answer. On 14 Dec 2026, a live prompt asking for a concise website pre-publish checklist received a relevant Bangla answer in about 1.1 seconds. Re-record the response on the recording day; do not present that point-in-time latency as a general benchmark.
+2. **Current Agent Builder:** Show one fresh, small build request from prompt through plan, changed files, build, validation and preview. Keep the same run on screen. Only include a successful result after the preview opens independently in a second session. The most recently inspected run was blocked by `PROJECT_REVISION_CONFLICT`, so no successful build or published site is currently evidenced in this cut.
+3. **Latest operations/integrations:** Show AgentOps trace and connected-app/MCP screens only for actions that complete successfully in the current deployment. Keep secrets, personal account details and unrelated chat history out of frame. Label estimates as estimates and do not describe registered/available connectors as already authenticated or used.
+4. **Close:** State the real current product boundary and the next validation measures. Do not add invented users, ROI, token savings, build success rate, or uptime numbers.
+
+The older video alone is not sufficient if it shows the prior interface. The submission should show the latest interface, but “latest” means the actual live, verified product—not a mock screen or a feature that is merely planned. If Builder still fails during capture, show the real failure and recovery behavior or omit the success claim; do not substitute a fabricated preview.
+
 ## 180-second narration and scene plan
 
 ### 00:00–00:23 — The problem
@@ -84,11 +97,19 @@ QORVYNA-র লক্ষ্য শুধু AI-কে উত্তর দিত�
 
 ## Current exported cut
 
-The current file is `F:\qorvyna-ai\work\submission-video\exports\qorvyna-congress-pitch.mp4`; English subtitles are in `F:\qorvyna-ai\work\submission-video\qorvyna-en.srt`. It is a reviewable pitch cut, not proof that every product feature or end-to-end build is working. Replace the Builder walkthrough only after a genuine successful build and separate-session preview check.
+The current file is `F:\qorvyna-ai\work\submission-video\exports\qorvyna-congress-pitch.mp4`; English subtitles are in `F:\qorvyna-ai\work\submission-video\qorvyna-en.srt`. It is a reviewable draft, not the final current-product demo: it is more motion-graphics/docs-heavy than the linked screen-recording reference, and it does not prove a successful end-to-end build. Recut it in the screen-first format above using fresh current captures. Replace the Builder walkthrough only after a genuine successful build and separate-session preview check.
 
 ## Claims intentionally excluded
 
 No unsupported user count, time saved, token-savings percentage, accuracy uplift, ROI, production SLA, unlimited capacity, vector database, full GraphRAG, or successful build/deployment is claimed. Add a measured number only after recording its source, period and calculation method.
+
+## 14 Dec direct-footage update
+
+The user explicitly requires direct product video instead of picture-based scenes. A silent 77.97-second H.264 preview has been assembled at `F:\\qorvyna-ai\\work\\submission-video\\exports\\qorvyna-live-update-footage.mp4`. It contains genuine screen recordings of the current QORVYNA Chat and AgentOps interfaces only; it uses no still-image slides or generated product UI. It is a preview, not a complete three-minute narrated submission, and it does not show a successful Builder result.
+
+During a fresh Builder request, the instruction said to stop at preview and not publish. The product nevertheless displayed “Published successfully” for a Paper Nest sample and exposed `https://paper.thamjj13.top/`, while its response claimed nothing had been published. The URL returned Cloudflare 502 during that capture. On 15 Dec, a fresh check of the same public site and its actual `styles.css`, `app.js`, and hero image returned HTTP 200. The endpoint is currently reachable, but the contradictory publish behavior means the earlier Builder run still cannot serve as a trustworthy end-to-end success shot. Record a fresh run and independently verify its preview before claiming the workflow succeeded. The directly recorded live Chat and AgentOps footage is available; a successful, safely controlled Builder walkthrough remains unverified.
+
+The previous 2:27.70 motion-graphics export and its narrated script remain review material only. Do not call the direct-footage preview “final” until it has a real-time Bangla narration, current Builder footage that obeys preview/publish controls, a verified public or preview URL, and a full edit within the 3-minute limit. Keep every scene as screen-recorded video; do not substitute still screenshots for product footage.
 
 ## Official references
 
