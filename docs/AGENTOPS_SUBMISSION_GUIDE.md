@@ -208,11 +208,12 @@ Chromium smoke run passed desktop/mobile login and registration navigation,
 responsive-width, offline-recovery, auth/CSRF, microphone-worklet, service
 worker, and public health checks. The focused routing, voice-response,
 media-policy and deployment-status tests pass (38 tests). Local Whisper, Piper
-and Ollama health endpoints responded successfully. The full suite currently
-has 135 failures across 32 files and 1,764 passing tests out of 1,899; some
-failures encode retired Firebase/model-routing assumptions, while others still
-need triage. Neither authenticated Agent Builder completion nor a real Gemini
-Live conversation was verified in this release check. Do not describe every
+and Ollama health endpoints responded successfully. A full-suite rerun on 15
+Dec reports 134 failures across 31 files and 1,765 passing tests out of 1,899;
+failures include Firebase-era auth mocks and retired model/domain assumptions,
+while provider cases still need triage. Neither authenticated Agent Builder
+completion nor a real Gemini Live conversation was verified in this release
+check. Do not describe every
 feature as bug-free until the failing suites and representative signed-in
 workflows pass.
 

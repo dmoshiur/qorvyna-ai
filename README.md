@@ -78,9 +78,10 @@ These checks do not establish a successful signed-in Agent build, a complete
 spoken Bengali conversation, full MCP provider authorization, or a green full
 test suite.
 
-The latest full test run reported 1,764 passing and 135 failing tests out of
-1,899. Some failures refer to retired Firebase/model-routing assumptions; all
-remaining failures need triage before claiming the suite is green. See
+The latest full test run on 15 Dec 2026 reported 1,765 passing and 134 failing
+tests out of 1,899 across 31 test files. Failures include Firebase-era
+auth mocks, retired model-routing assumptions, old domain expectations, and
+provider cases that still need independent triage. See
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) for the current
 evidence and judging-safe claims.
 

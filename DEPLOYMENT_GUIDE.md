@@ -51,7 +51,7 @@ Chrome or Edge on Windows. It checks public/auth boundary behavior and
 responsive pages; it does not log in or test a complete Agent build, provider
 OAuth, microphone conversation, or third-party connector action.
 
-As of 14 Dec 2026, the full suite has 135 failures in 32 files (1,764 passing
+As of 15 Dec 2026, the full suite has 134 failures in 31 files (1,765 passing
 of 1,899 tests). Do not treat the test gate as passed; see
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md). The focused tests,
 typecheck, browser smoke and isolated production build passed for the current

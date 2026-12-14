@@ -1,7 +1,8 @@
 # QORVYNA — verified status and limitations
 
-Last checked: 14 Dec 2026. This file distinguishes live checks from source-level
-capabilities. A health response or a passing mock test is not end-to-end proof.
+Live release checks: 14 Dec 2026; full-suite rerun: 15 Dec 2026. This file
+distinguishes live checks from source-level capabilities. A health response or
+a passing mock test is not end-to-end proof.
 
 ## Verified in the current release
 
@@ -21,10 +22,11 @@ capabilities. A health response or a passing mock test is not end-to-end proof.
 
 ## Release blockers and partial areas
 
-- The full test suite is not green: 135 failures across 32 files, with 1,764
-  passing tests out of 1,899. The failures include tests that still assume
-  retired Firebase/model-routing behavior and cases that require independent
-  triage. Do not report the full suite as passing.
+- The full test suite is not green: 134 failures across 31 files, with 1,765
+  passing tests out of 1,899 (rerun 15 Dec 2026). Failures include Firebase-era
+  auth mocks, retired model-routing assumptions, old domain expectations, and
+  provider cases that still need independent triage. Do not report the full
+  suite as passing.
 - No signed-in Agent Builder run was completed end-to-end in this verification.
   Do not claim a successful generated site, publish, or deployment from this
   evidence. A judge demo should use a fresh build and independently open its
