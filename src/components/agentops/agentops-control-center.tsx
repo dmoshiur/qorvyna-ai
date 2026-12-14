@@ -521,10 +521,10 @@ export function AgentOpsControlCenter() {
     <div className="mx-auto max-w-7xl space-y-6 py-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="eyebrow">QORVYNA AI · CloudCampBD AgentOps</p>
+          <p className="eyebrow">QORVYNA AI · AGENT OPERATIONS</p>
           <h1 className="mt-1 text-2xl font-semibold text-ink">AgentOps Control Center</h1>
           <p className="mt-1 text-sm text-ink-2">
-            Real-time runtime monitoring, intelligent circuit breaking, human-in-the-loop governance, OpenTelemetry traces, and evaluation economics. Every metric below comes strictly from actual runtime events.
+            Runtime monitoring, circuit controls, approvals, traces, and evaluations. Counts and latency come from recorded runs; cost may be estimated and is not a billing record.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -567,12 +567,12 @@ export function AgentOpsControlCenter() {
         <Alert tone="danger">
           AgentOps persistence is {storageHealth.persistence} ({storageHealth.backend}).
           {storageHealth.persistence === "volatile"
-            ? " Execution records exist only in this server process and may disappear on restart. Configure Firebase Admin for durable storage."
-            : ` Firestore has reported ${storageHealth.failedWrites ?? 0} failed write(s); check server logs and Firestore connectivity.`}
+            ? " Execution records exist only in this server process and may disappear on restart. Check the server's Supabase Auth/Postgres configuration."
+            : ` Supabase reported ${storageHealth.failedWrites ?? 0} failed write(s); check server logs and database connectivity.`}
         </Alert>
       ) : null}
       <p className="text-xs text-ink-3" role="status">
-        n8n AgentOps webhook: {n8nWebhookConfigured ? "configured" : "not configured"}
+        Optional n8n webhook: {n8nWebhookConfigured ? "ready" : "not configured on this server"}
       </p>
 
       {/* Real-time KPI summary strip — 2 columns even on mobile (P2-5) */}

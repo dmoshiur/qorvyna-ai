@@ -44,8 +44,7 @@ import { loadModelPool } from "@/components/model-picker";
 import { QorvynaMark } from "@/components/logo";
 import { useToast } from "@/components/toast";
 import { ServerProblem } from "@/components/server-problem";
-import { ConfirmModal, Modal } from "@/components/modal";
-import { McpConnectorsPanel } from "@/components/mcp/mcp-connectors-panel";
+import { ConfirmModal } from "@/components/modal";
 import { GithubConnection } from "@/components/github-connection";
 import { classifyGatewayResponse, classifyRequestException, failureCopy, withRequestReference, type ApiFailure } from "@/lib/api-errors";
 import { useI18n } from "@/lib/i18n/client";
@@ -3599,22 +3598,14 @@ export function ChatClient({
           onToggleMusicMode={() => setMusicMode((value) => !value)}
           mcpKnowledge={mcpKnowledge}
           onToggleMcpKnowledge={() => setMcpKnowledge((value) => !value)}
-          onConnectApps={() => setMcpPanelOpen(true)}
+          appsOpen={mcpPanelOpen}
+          onAppsOpenChange={setMcpPanelOpen}
         />
 
         <p className="composer-note mx-auto mt-1.5 hidden max-w-3xl px-1 text-center text-[11px] text-ink-3 sm:block">
           {mode === "agent" ? "Review files before preview or push" : "QORVYNA may make mistakes · verify important information"}
         </p>
       </div>
-
-      <Modal
-        open={mcpPanelOpen}
-        onClose={() => setMcpPanelOpen(false)}
-        title="Apps"
-        size="lg"
-      >
-        <McpConnectorsPanel />
-      </Modal>
 
       <ConfirmModal
         open={deleteTarget !== null}

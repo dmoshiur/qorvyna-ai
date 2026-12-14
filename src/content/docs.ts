@@ -172,6 +172,26 @@ export const DOC_SECTIONS: DocSection[] = [
     ],
   },
   {
+    slug: "agentops",
+    title: "AgentOps",
+    blocks: [
+      { t: "p", text: "AgentOps records what QORVYNA Agent runs did so you can inspect progress, failures, tool activity, and runtime usage. Open Workspace → AgentOps Control Center, or open an Agent run's details." },
+      { t: "h2", text: "What a run can show" },
+      { t: "ul", items: [
+        "Run status, mode, model route, timestamps, and recorded stage changes.",
+        "Input and output token counts when the provider reports usage; some routes expose estimates or no usage data.",
+        "Latency, tool calls, retries, failures, safety events, and approval state when those events were recorded.",
+        "A trace with related spans and logs, subject to the configured retention and sampling settings.",
+        "Evaluation runs and dataset comparisons when an operator has created the dataset and launched the evaluation.",
+      ]},
+      { t: "h2", text: "Reading cost and token figures" },
+      { t: "p", text: "Token counts and cost are tied to the runs shown. Cost is labeled provider-reported or estimated from the configured model registry; an estimate is not an invoice, and missing provider usage is not proof of zero usage. QORVYNA has no verified token-savings percentage or ROI benchmark." },
+      { t: "h2", text: "Storage and optional webhooks" },
+      { t: "p", text: "AgentOps run records use the deployment's Supabase-backed PostgreSQL document adapter. The control center reports if persistence becomes volatile or degraded. An n8n completion webhook is optional and works only when the server has both its HTTPS webhook URL and signing secret configured; a status label alone does not prove an event was delivered." },
+      { t: "callout", tone: "warn", text: "A trace or healthy status is not proof that an Agent task succeeded. Check the run's final state, validation results, changed files, and independently opened preview before calling a build complete." },
+    ],
+  },
+  {
     slug: "temporary-chat",
     title: "Temporary Chat",
     blocks: [

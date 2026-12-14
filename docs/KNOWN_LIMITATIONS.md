@@ -1,14 +1,69 @@
-# Known limitations and release blockers
+# QORVYNA — verified status and limitations
 
-- **Live checks:** Production domain, DNS, Firebase authorized domains, GitHub OAuth app, provider credentials and actual performance are not verified. No deploy, native-device check, Firebase emulator/rules test or backup restore has been performed in this stage.
-- **Providers:** Pooled Groq chat coordinates a conservative shared unknown-organization quota ledger via Firestore, but organization identities are not verified and direct non-pooled calls do not participate. Independent authorized organizations, priority, full usage aggregation, P50/P95, and a latency circuit breaker are not implemented. The ledger has not been tested against live Groq or a Firestore emulator. Health endpoints can consume inference quota; a provider that ignores abort may keep consuming resources even after the caller has timed out. Manual pool may report degraded fallback for some unavailable selections; a Cloudflare-only choice is not substituted.
-- **GitHub:** OAuth, status, repo list, text-file comparison, reviewed Agent push, a limited reviewed import of existing text files, reviewed same-repository PR creation, bounded read-only PR listing/inspection, and explicitly reviewed same-repository PR merge exist. No repository browser, full pull/sync/conflict UI, formal PR reviews, upstream grant revocation, complete audit trail or GitHub App. The comparison and atomic expected-HEAD mutation are mock-tested, not live verified; unsupported remote file modes and binary files fail closed. This is not a full synchronization workflow.
-- **MCP/personal services:** No MCP SDK or connector framework; no Drive, Gmail, Photos or Meta integrations. Age/guardian consent, official scopes, permissions and app review need independent implementation and verification.
-- **Data lifecycle:** No general retention engine, comprehensive database usage dashboard, billing estimates or verified backup. The maintenance worker only handles its documented bounded jobs.
-- **Brand:** Public organization is OKGS, but legal/contact and certificate issuer references and legacy hosts/IDs are preserved pending confirmation and migration. `qorvyna.online` is the requested public website, not a verified live origin.
-- **Security:** GitHub environment/private-key guards do not detect all secrets. External content remains untrusted; production needs defense-in-depth, monitoring, rate limiting and security review.
+Last checked: 14 Dec 2026. This file distinguishes live checks from source-level
+capabilities. A health response or a passing mock test is not end-to-end proof.
 
-## MCP and dependency audit (latest local work)
-The official SDK GitHub file reader is opt-in, read-only, approval-gated and mock-tested only; it is not a general MCP foundation and has not been tested with a real GitHub account or deployment. Other requested providers, server management and connector lifecycle are not implemented. See `MCP_ARCHITECTURE.md`.
+## Verified in the current release
 
-A local `npm audit --omit=dev` after dependency refresh reported 8 affected packages: 6 high, 1 moderate, 1 low, including Zod 3, the Firebase client gRPC dependency and Next's bundled PostCSS. Re-run the audit against the deployment lockfile before release; these counts are not a release approval. Updating incompatible major versions or overriding transitive dependencies requires explicit compatibility/security review and complete regression testing. Reported advisories and actual exploitability depend on usage; do not treat absence of a critical finding as a clean audit.
+- `https://qorvyna.online` served the application. Public health reported the
+  database and auth reachable, and AI, coding AI, image AI and Agent routes
+  online; Agent routed through Arena AI `glm-5p3`.
+- The Chromium browser smoke passed on desktop and mobile. It checked login and
+  registration navigation, responsive width, offline recovery, session/API
+  guards, CSRF rejection, the service worker and the live-capture worklet.
+- Public `/docs/voice`, `/docs/app-connections`, and `/docs/agentops` were
+  checked after release; the AgentOps page explains run evidence, estimated
+  cost, persistence, and the optional n8n hook.
+- `paper.thamjj13.top` served the Paper Nest project, and its HTML, CSS and
+  JavaScript returned HTTP 200.
+- Local Whisper, Piper and Ollama health endpoints returned HTTP 200.
+- TypeScript, the isolated Next.js production build and 38 focused tests passed.
+
+## Release blockers and partial areas
+
+- The full test suite is not green: 135 failures across 32 files, with 1,764
+  passing tests out of 1,899. The failures include tests that still assume
+  retired Firebase/model-routing behavior and cases that require independent
+  triage. Do not report the full suite as passing.
+- No signed-in Agent Builder run was completed end-to-end in this verification.
+  Do not claim a successful generated site, publish, or deployment from this
+  evidence. A judge demo should use a fresh build and independently open its
+  preview before showing it as successful.
+- A real microphone conversation was not exercised end-to-end here. Local
+  speech-service health does not prove Bengali recognition, reply language,
+  spoken playback, or latency for a particular recording.
+- The direct-footage submission preview is not a final 3-minute narrated demo
+  and has no verified successful Builder scene. Keep success claims out until
+  the run and preview are independently checked; the user's existing video
+  remains unchanged.
+- Current native RAG is lexical retrieval with explicit metadata expansion and
+  bounded agentic retrieval. It is not vector/embedding search or full
+  multi-hop GraphRAG. No retrieval-accuracy uplift is measured.
+- The evaluation comparator is a baseline, not an independent calibrated AI
+  judge. Token estimates are not provider billing counts, and no measured
+  token-savings percentage, ROI, uptime SLA, or success-rate benchmark is
+  established.
+- App catalog entries are not the same as authorized user connections. The
+  Activepieces catalog depends on the deployed instance and installed pieces;
+  each user's provider authorization and action still need to be completed.
+- The custom tool gateway and registered connectors should not be described as
+  a complete general-purpose MCP ecosystem. Show external actions only after
+  that exact action succeeds in the current account.
+- No complete backup/restore drill, independent security audit, or native
+  device acceptance run is established by these checks.
+
+## Safe demo claims
+
+Show the real public chat, actual response, observable AgentOps trace, and
+available local voice controls. Label estimated cost/token figures as estimates.
+Show an integration as connected only when the current account visibly reports
+it connected, and show a build or deployment as successful only after its
+preview/public URL opens independently. Do not invent impact figures or call
+the product bug-free.
+
+## Evidence
+
+- [AgentOps submission guide](AGENTOPS_SUBMISSION_GUIDE.md)
+- [Congress video pitch and recording gate](CONGRESS_VIDEO_PITCH.md)
+- [CloudCamp submission policy](https://cloudcampbd.com/events/ai-builders-congress/policies/submission)
+- [CloudCamp AI usage policy](https://cloudcampbd.com/events/ai-builders-congress/policies/ai-usage)

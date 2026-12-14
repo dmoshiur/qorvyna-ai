@@ -1,11 +1,11 @@
 # Baseline 06 — Authentication and session management
 
-**Status:** Implemented (source) for Firebase email/password, OAuth UI and
-session exchange, server verification, and RBAC primitives. Partial for live
-email delivery, Google provider configuration, and admin OTP, which require
-operator credentials and staging verification.
+**Status:** Implemented (source) for Supabase email/password, OAuth UI and
+session exchange, server verification, and RBAC primitives. Provider setup and
+live email delivery still depend on the self-hosted Supabase configuration.
 
-**Evidence:** `src/lib/firebase/{client.ts,admin.ts,session.ts,session-shared.ts,device-session.ts,web-config.ts,auth-errors.ts}`,
+**Evidence:** `src/lib/auth/supabase-client.ts`, `src/lib/server/supabase-auth.ts`,
+`src/lib/server/supabase-private.ts`, `src/lib/firebase/{client.ts,admin.ts,session.ts,session-shared.ts,device-session.ts,web-config.ts,auth-errors.ts}`,
 `src/lib/{auth/oauth.ts,auth/lifecycle.ts,auth/diagnostics.ts,admin-rbac.ts,roles.ts}`,
 `src/app/api/auth/session/route.ts`,
 `src/app/api/auth/firebase-handler/[[...path]]/route.ts`,
@@ -15,13 +15,13 @@ operator credentials and staging verification.
 
 ## Implemented behavior
 
-- Firebase Auth is the identity provider; the Firebase UID is canonical.
+- Self-hosted Supabase Auth is the identity provider; the Supabase user ID is canonical.
   Email display strings are labels, not authorization keys.
-- `POST /api/auth/session` verifies a fresh Firebase ID token with the Admin
-  SDK, creates a signed httpOnly session cookie, and idempotently provisions
-  profile/settings documents. `DELETE` clears the cookie. Responses are
-  no-store. `GET`/other Firebase handler paths support the auth emulator and
-  framework auth flows.
+- `POST /api/auth/session` verifies the Supabase access token with the
+  self-hosted Auth service, creates a signed httpOnly session cookie, and
+  idempotently provisions profile/settings documents. `DELETE` clears the
+  cookie. Responses are no-store. Historical Firebase handler paths are not
+  the active identity provider.
 - Server components and route handlers call `getSessionUser` /
   `getApiSessionUser`; each privileged API independently verifies the cookie
   or bearer token. Native clients use the device-session path with scoped
@@ -33,8 +33,9 @@ operator credentials and staging verification.
 - Admin RBAC: `admin-rbac.ts` and `roles.ts` define role checks; the admin
   layout and admin RPC methods verify server-side. Family roles are a separate
   concept from administrative RBAC.
-- Firestore rules default-deny browser writes and generally allow owner reads;
-  privileged writes use the Admin SDK after ownership/family/RBAC checks.
+- Private application writes use the server-only Supabase service connection
+  after ownership/family/RBAC checks. The service-role key is never sent to the
+  browser.
 - Account/device pairing creates expiring QR/typed-code challenges, same-account
   checks, and hashed, revocable scoped credentials (`src/lib/server/pairing.ts`,
   `src/lib/firebase/device-session.ts`).
@@ -48,8 +49,9 @@ operator credentials and staging verification.
 
 ## Partial / planned / deprecated
 
-- **Partial:** live email verification, Google OAuth, password reset, and admin
-  OTP delivery were not exercised in this checkout.
+- **Partial:** provider OAuth, password reset, and email delivery depend on the
+  live Supabase Auth/provider configuration and must be verified with a real
+  signed-in workflow for a release claim.
 - **Partial:** device-bound revocation enforcement is implemented for the
   documented paths, but a full multi-account staging pass remains outstanding.
 - **Planned:** WebAuthn/passkey sign-in is not implemented.

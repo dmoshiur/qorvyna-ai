@@ -50,7 +50,8 @@ whole corpus and removes only very high-overlap duplicates after retrieval.
 
 ### Native, agentic, and web RAG
 
-Native RAG uses QORVYNA's own trust-filtered Firestore corpus with BM25-style
+Native RAG uses QORVYNA's own trust-filtered corpus, accessed through the
+Supabase-backed document compatibility store, with BM25-style
 lexical ranking, query-focused context windows, and explicit-metadata graph
 expansion. Agent mode adds a bounded multi-step retrieval controller that
 searches the whole request, follows independent clauses when useful, and
@@ -200,16 +201,20 @@ complete quality rubric.
 
 ### Validation status for this checkout
 
-On 14 Dec 2026, type-checking passed and an isolated Windows production build
-completed successfully. The build was activated on the local production task;
-the local and public health, chat page, Paper Nest URL and its CSS/JavaScript
-assets returned HTTP 200. The focused routing, voice-response, media-policy and
-deployment-status checks pass (38 tests). Local Whisper, Piper and Ollama health
-endpoints also responded successfully. These checks do not prove that a user
-completed an authenticated Agent build or Gemini Live session. The full suite
-was not run during this release check; a previous recorded full-suite run had
-219 failures out of 1,891. Do not describe the complete suite or every feature
-as bug-free until that run is repaired and representative user workflows pass.
+On 14 Dec 2026, type-checking and an isolated Windows production build passed;
+the release is active on the local production task. The local and public health,
+chat page, Paper Nest URL and its CSS/JavaScript assets returned HTTP 200. The
+Chromium smoke run passed desktop/mobile login and registration navigation,
+responsive-width, offline-recovery, auth/CSRF, microphone-worklet, service
+worker, and public health checks. The focused routing, voice-response,
+media-policy and deployment-status tests pass (38 tests). Local Whisper, Piper
+and Ollama health endpoints responded successfully. The full suite currently
+has 135 failures across 32 files and 1,764 passing tests out of 1,899; some
+failures encode retired Firebase/model-routing assumptions, while others still
+need triage. Neither authenticated Agent Builder completion nor a real Gemini
+Live conversation was verified in this release check. Do not describe every
+feature as bug-free until the failing suites and representative signed-in
+workflows pass.
 
 ## Current gaps to close before claiming full coverage
 

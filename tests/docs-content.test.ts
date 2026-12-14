@@ -16,7 +16,7 @@ describe("user documentation", () => {
 
   it("covers the key user workflows and distinguishes setup-dependent features", () => {
     expect(DOC_SECTIONS.map((section) => section.slug)).toEqual(expect.arrayContaining([
-      "models", "projects", "voice", "app-connections", "automations", "devices", "github", "hosting", "admin-status",
+      "models", "projects", "voice", "app-connections", "automations", "devices", "github", "hosting", "admin-status", "agentops",
     ]));
     const text = DOC_SECTIONS.flatMap((section) => section.blocks.map((block) =>
       "text" in block ? block.text : "items" in block ? block.items.join(" ") : "",

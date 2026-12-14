@@ -1,7 +1,7 @@
 # QORVYNA AI — Complete App Build & Release Guide
 
 > Release: **v1.2.0** (build **3**) · Identifier: **`ai.matrix.desktop`**
-> Canonical web origin: **https://qorvyna.thamjj13.top**
+> Canonical web origin: **https://qorvyna.online**
 
 ## Architecture: one frontend, three surfaces
 
@@ -62,32 +62,30 @@ npx tauri info        # reports missing Rust/WebKit/Android pieces explicitly
 
 ## 2. Environment variables
 
-Copy `.env.example` to `.env.local` for local work, and set the same names on
-the server. These are the **exact** names read by the code — nothing else is
-consulted.
+Copy `.env.example` to `.env.local` for local work, then configure the server's
+private environment. The live web service uses Supabase Auth and PostgreSQL;
+legacy Firebase-shaped adapter names are compatibility code, not a Firebase
+deployment requirement.
 
-### Public (safe in the browser)
+### Browser configuration
 
 ```
-NEXT_PUBLIC_APP_URL=https://qorvyna.thamjj13.top
-NEXT_PUBLIC_FIREBASE_API_KEY=
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=
-NEXT_PUBLIC_FIREBASE_APP_ID=
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
+NEXT_PUBLIC_APP_URL=https://qorvyna.online
+NEXT_PUBLIC_SUPABASE_URL=https://supabase.qorvyna.online
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+NEXT_PUBLIC_QORVYNA_PROJECTS_DOMAIN=qorvyna.online
 ```
 
 `NEXT_PUBLIC_QORVYNA_NATIVE=1` is set automatically by the native bundle build
 script; do not set it by hand.
 
-### Server-only secrets (never prefixed `NEXT_PUBLIC_`)
+### Server-only configuration (never prefix secrets with `NEXT_PUBLIC_`)
 
 ```
-# Firebase Admin
-FIREBASE_PROJECT_ID=
-FIREBASE_CLIENT_EMAIL=
-FIREBASE_PRIVATE_KEY=
-GOOGLE_APPLICATION_CREDENTIALS=          # alternative to the three above
+# Supabase Auth and PostgreSQL document store
+QORVYNA_SUPABASE_AUTH_URL=
+QORVYNA_SUPABASE_REST_URL=
+QORVYNA_SUPABASE_SERVICE_ROLE_KEY=
 
 # Models
 GROQ_API_KEY=                            # GPT OSS 120B (openai/gpt-oss-120b)
@@ -100,23 +98,12 @@ CLOUDFLARE_API_TOKEN=                    # @cf/zai-org/glm-4.7-flash (artifacts)
 TOGETHER_API_KEY=                        # optional image generation
 OPENAI_API_KEY=                          # optional STT/TTS backup
 
-# Email (Resend, dual-sender with automatic fallback)
+# Optional Resend email
 RESEND_API_KEY=
-RESEND_FROM_PRIMARY=no-reply@qorvyna.top
-RESEND_FROM_FALLBACKS=no-reply@matrix.thamjj13.top,no-reply@qorvyna.thamjj13.top
-
-# Pairing / security peppers
-PAIRING_HMAC_SECRET=
-IDENTITY_PEPPER=
-ADMIN_BOOTSTRAP_KEY=                     # first admin setup only
-
-# Optional media storage
-CLOUDINARY_CLOUD_NAME=
-CLOUDINARY_API_KEY=
-CLOUDINARY_API_SECRET=
+RESEND_FROM_PRIMARY=no-reply@qorvyna.online
 ```
 
-The native shell's API origin defaults to `https://qorvyna.thamjj13.top` and can
+The native shell's API origin defaults to `https://qorvyna.online` and can
 be overridden at **bundle** time (not runtime) with `QORVYNA_API_ORIGIN`:
 
 ```bash
@@ -129,12 +116,12 @@ QORVYNA_API_ORIGIN=https://staging.example.com node scripts/native/build-native-
 - Fallback to the next sender happens **only** for an unverified/disallowed
   sender-domain error. It never happens on 401 invalid key, invalid recipient,
   429 rate limit, or a 5xx outage — those are reported, not masked.
-- Delivery metadata is logged to `email_delivery_logs`; sender health to
-  `email_sender_health`. Both are visible at `/admin/email` (`system.settings`).
-- Verify what the server actually accepts:
+- Delivery metadata and sender health are shown in the admin email area when
+  supported by the configured storage. Verify actual delivery in a real
+  authorized workflow; key presence alone is not proof.
+- Start the local development server with:
 
 ```bash
-npx firebase emulators:start --only auth,firestore   # optional local stack
 npm run dev
 ```
 
@@ -160,13 +147,10 @@ Offline/PWA pieces that must stay in sync with the release:
 | IndexedDB store | `src/lib/client/offline-store.ts` (`qorvyna_offline_v1`) |
 | Update check | `GET /api/app/version?platform=web` |
 
-Deployment configs present in the repo: `apphosting.yaml` (Firebase App
-Hosting), `render.yaml` (Render), `firebase.json` (Hosting + frameworks).
-Database rules:
-
-```bash
-npm run deploy           # firestore rules, firestore indexes, storage
-```
+Legacy hosting configuration files are retained for reference; they are not
+the current QORVYNA deployment path. See [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md)
+for the self-hosted Windows release process. Supabase schema migrations and a
+database restore drill are not currently reproducible from this repository.
 
 ---
 

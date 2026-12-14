@@ -94,11 +94,15 @@ export function Popover({
     const below = viewportHeight - anchor.bottom - GAP - EDGE;
     const above = anchor.top - GAP - EDGE;
     const openUp = height > below && above > below;
-    const maxHeight = Math.max(160, openUp ? above : below);
-    const top = openUp ? Math.max(EDGE, anchor.top - GAP - Math.min(height, maxHeight)) : anchor.bottom + GAP;
+    const available = Math.max(EDGE, openUp ? above : below);
+    const maxHeight = Math.min(400, available);
+    const visibleHeight = Math.min(height, maxHeight);
+    const top = openUp
+      ? Math.max(EDGE, anchor.top - GAP - visibleHeight)
+      : Math.min(anchor.bottom + GAP, viewportHeight - visibleHeight - EDGE);
     const preferred = align === "right" ? anchor.right - width : anchor.left;
     const left = Math.min(Math.max(EDGE, preferred), Math.max(EDGE, viewportWidth - width - EDGE));
-    setStyle({ top, left, maxHeight, visibility: "visible" });
+    setStyle({ top, left, height: visibleHeight, maxHeight, visibility: "visible" });
   }, [align]);
 
   useLayoutEffect(() => {

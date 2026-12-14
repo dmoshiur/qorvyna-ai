@@ -23,6 +23,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { ArrowUp, Code2, FileCode2, FileText, Globe, Loader2, Mic, Music2, Paperclip, Plus, PlugZap, Square, Video, X } from "lucide-react";
 import { Popover, MenuItem } from "@/components/popover";
+import { McpConnectorsPanel } from "@/components/mcp/mcp-connectors-panel";
 import { VoiceRecordingPanel, VoiceTranscribing } from "@/components/voice-composer";
 import type { RecorderState } from "@/lib/client/use-voice-recorder";
 import type { VoiceInputMode } from "@/lib/voice-input";
@@ -93,7 +94,8 @@ export function ChatComposer(props: {
   onToggleMusicMode: () => void;
   mcpKnowledge: boolean;
   onToggleMcpKnowledge: () => void;
-  onConnectApps: () => void;
+  appsOpen: boolean;
+  onAppsOpenChange: (open: boolean) => void;
 }) {
   const {
     value, onChange, placeholder, textareaRef, fileInputRef, attachments, image, busy, recorderState,
@@ -290,11 +292,24 @@ export function ChatComposer(props: {
                   <MenuItem icon={<PlugZap size={15} />} checked={props.mcpKnowledge} onClick={() => { props.onToggleMcpKnowledge(); close(); }}>
                     Search knowledge
                   </MenuItem>
-                  <MenuItem icon={<PlugZap size={15} />} onClick={() => { props.onConnectApps(); close(); }}>
-                    Apps
-                  </MenuItem>
                 </>
               )}
+            </Popover>
+
+            <Popover
+              label="Apps"
+              role="dialog"
+              open={props.appsOpen}
+              onOpenChange={props.onAppsOpenChange}
+              align="left"
+              panelClassName="w-[min(20rem,calc(100vw-1rem))] max-h-[min(25rem,calc(100vh-1rem))] overflow-y-auto p-2"
+              trigger={({ toggle, open, aria }) => (
+                <button type="button" onClick={toggle} aria-label="Connected apps" title="Apps" className={cn(ROUND, open ? "bg-surface-2 text-accent" : "text-ink-2 hover:bg-surface-2 hover:text-accent")} {...aria}>
+                  <PlugZap size={18} strokeWidth={1.8} aria-hidden="true" />
+                </button>
+              )}
+            >
+              {() => <McpConnectorsPanel compact />}
             </Popover>
 
             <button

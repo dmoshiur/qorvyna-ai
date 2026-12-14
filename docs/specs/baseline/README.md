@@ -1,7 +1,7 @@
 # As-built baseline specifications
 
 These documents describe **what the repository actually contains** on
-2026-11-19. They are reference baselines for the Spec-Driven Development
+2026-12-14. They are reference baselines for the Spec-Driven Development
 workflow, not feature specs produced by `/speckit.specify` and not a claim of
 production acceptance. New features get their own artifacts under `specs/`
 when `/speckit.specify` runs.
@@ -21,12 +21,12 @@ is called out.
 
 ## Baseline areas
 
-1. [Core architecture](01-core-architecture.md) — Next.js App Router, Firebase, API boundaries.
+1. [Core architecture](01-core-architecture.md) — Next.js App Router, Supabase Auth/Postgres, API boundaries.
 2. [Multi-model AI routing](02-multi-model-routing.md) — registry, catalogs, pool, fallbacks.
 3. [In-house agent orchestration](03-agent-orchestration.md) — planning, execution, checkpoints.
 4. [Tool Gateway and permissions](04-tool-gateway-permissions.md) — registry, risk tiers, approvals, audit.
 5. [Retrieval-augmented generation](05-rag.md) — token-overlap retrieval and trusted sources.
-6. [Authentication and sessions](06-auth-sessions.md) — Firebase identity, cookies, RBAC, device session.
+6. [Authentication and sessions](06-auth-sessions.md) — Supabase identity, cookies, RBAC, device session.
 7. [Cross-platform desktop and Android](07-cross-platform.md) — Tauri 2 shell, Flutter apps, native limits.
 8. [Voice input and assistant](08-voice-assistant.md) — dictation, hands-free mode, TTS, wake word.
 9. [Workspace and project management](09-workspace-projects.md) — files, revisions, preview, publish, export.
