@@ -157,7 +157,7 @@ const FALLBACK_BACKOFF_BASE_MS = (() => {
   return process.env.NODE_ENV === "test" ? 0 : 5_000;
 })();
 /** Non-blocking hint shown when the pool has no second model to fall back to. */
-const NO_FALLBACK_HINT = "Agent routing is locked to the Arena gateway; cross-provider fallback is disabled.";
+const NO_FALLBACK_HINT = "Only one available model is configured for this Agent run; add another available model for automatic failover.";
 /** Suggested copy when every enabled model failed a stage. */
 const ADD_FALLBACK_HINT = "Enable more models in AI model → Models to add fallback capacity.";
 
@@ -514,7 +514,6 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       const resolved = await resolvePool(d, user.uid, null, {
         intent: "artifact",
         mode: "agent",
-        strictSelection: true,
         reason: "Build runs generate project files, so they use the artifact class.",
       });
       teamDegraded = resolved.degraded;

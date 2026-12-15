@@ -11,7 +11,7 @@ import "server-only";
 import { adminDb, nowTs, type Db } from "@/lib/firebase/admin";
 import { fetchModelCatalog } from "@/lib/ai/model-catalog";
 import { QORVYNA_MODEL_BASE_URL } from "@/lib/ai/model";
-import { ensureAccounts, mainGatewayAccount } from "@/lib/ai/accounts";
+import { ensureAccounts } from "@/lib/ai/accounts";
 import { configuredModelEntries } from "@/lib/ai/configured-models";
 export { adminMainModelKey } from "@/lib/ai/configured-models";
 import { customRouteTargets } from "@/lib/server/provider-vault";
@@ -554,16 +554,20 @@ export type ResolvePoolOptions = {
   fast?: boolean;
   /** Human explanation for the classification, forwarded to the UI steps. */
   reason?: string;
-  /** Builds must never substitute a model the user did not enable. */
+  /**
+   * Retained for older callers. Manual selections remain strict; Agent mode
+   * always uses its server-configured fallback chain.
+   */
   strictSelection?: boolean;
 };
 
 /**
  * The models that may work on THIS request for this user.
  *
- * Automatic Chat routing follows the model registry. Agent mode returns early
- * with only the local Ollama route and never uses a remote fallback. Manual
- * provider picks apply to Chat, not Agent mode.
+ * Automatic Chat routing follows the model registry. Agent mode puts the
+ * administrator's main gateway first, then can fall back to other enabled
+ * and currently available server models. Manual Chat picks do not disable
+ * Agent resilience.
  *
  * Availability is always taken from `listModelStatus()` (live provider
  * catalog), so a model is only ever scheduled when it can really answer.
@@ -574,25 +578,13 @@ export async function resolvePool(
   override?: { auto?: boolean; enabled?: unknown } | null,
   options: ResolvePoolOptions = {},
 ): Promise<ResolvedPool> {
-  // Agent mode is pinned to the configured Arena main gateway only. Never
-  // blend local Ollama, per-user provider keys, or other providers into Agent
-  // runs; an unavailable Arena route is surfaced without fallback.
-  if (options.mode === "agent") {
-    await ensureAccounts(d);
-    const account = mainGatewayAccount();
-    const arena = account?.provider === "arena" ? mainGatewayRoute() : null;
-    return {
-      targets: arena ? [arena] : [],
-      auto: true,
-      skipped: [],
-      intent: options.intent ?? "conversation",
-      reason: arena ? "Agent mode uses the configured Arena AI gateway only." : "Agent mode requires an enabled Arena AI account marked as the main gateway; no fallback model is allowed.",
-      manual: false,
-      degraded: null,
-    };
-  }
   await ensureAccounts(d);
-  const preference: PoolPreference = override && (override.auto !== undefined || override.enabled !== undefined)
+  // Agent projects always use the main gateway first, but must not inherit a
+  // user's single-model Chat selection. Otherwise one busy Arena model can
+  // block every build even when other healthy providers are configured.
+  const preference: PoolPreference = options.mode === "agent"
+    ? { auto: true, enabled: [] }
+    : override && (override.auto !== undefined || override.enabled !== undefined)
     ? { auto: override.auto !== false, enabled: sanitizeModelKeys(override.enabled) }
     : d && uid ? await getPoolPreference(d, uid) : { auto: true, enabled: [] };
   const manual = !preference.auto;

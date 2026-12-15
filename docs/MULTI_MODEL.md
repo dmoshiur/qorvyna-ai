@@ -36,6 +36,20 @@ Planning is deterministic (no model call): `src/lib/ai/orchestrator/plan.ts`.
 - The Agent build pipeline splits design / implement / repair / review across
   the pool the same way; files are written only when a model actually produced them.
 
+### Agent provider failover
+
+Agent builds put the enabled administrator main gateway first, then add other
+server-configured models whose live catalogs report them available. Agent mode
+ignores a single-model Chat picker selection so a busy or empty-response main
+model cannot block a project build when another provider is ready. Each stage
+tries its candidate list in order and records the provider/model attempts in
+the build log and AgentOps. Manual model selection in Chat remains strict.
+
+Production verification on 2026-12-15 resolved Arena `glm-5p3` followed by
+Groq GPT OSS 120B and 20B; when Arena could not complete, the Agent generated
+the watch-brand project with Groq GPT OSS 120B and published it. Availability
+still depends on the configured credentials and each provider's live catalog.
+
 ## Rate budgets
 
 `src/lib/ai/orchestrator/scheduler.ts` keeps a rolling 60-second token ledger
