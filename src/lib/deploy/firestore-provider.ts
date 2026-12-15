@@ -42,7 +42,7 @@ import {
 import { loadProjectFiles } from "@/lib/server/projects";
 import { prepareNewUrl, type ProjectUrl, type UrlKind } from "@/lib/deploy/urls";
 import { verifyPublishedDeployment } from "@/lib/deploy/verify";
-import { buildNodeStaticProject } from "@/lib/server/local-project-runtime";
+import { buildNodeStaticProject, stopLocalProjectRuntime } from "@/lib/server/local-project-runtime";
 import { hostedDomainDocId, projectPublicUrl } from "@/lib/server/local-hosting";
 
 const MAX_LOG_ENTRIES = 60;
@@ -250,13 +250,17 @@ export class FirestoreDeploymentProvider {
       const previousLive = (data.live_deployment_id as string | undefined) ?? null;
       const siteDoc = await siteRef.get();
       previousSite = siteDoc.exists ? siteDoc.data() ?? {} : null;
+      const previousRuntime = previousSite?.local_runtime as { container?: unknown } | null | undefined;
       const createdAt = siteDoc.exists ? (siteDoc.data()?.created_at ?? nowTs()) : nowTs();
 
       // Stage the new artefact set without destroying the previous one, then
       // prove the public URL actually serves it before calling anything live.
       stage = await stagePublishedFiles(siteRef, deploymentRef.id, built.artifacts);
       push("upload", `Staged ${built.artifacts.length} file${built.artifacts.length === 1 ? "" : "s"} (${formatBytes(built.bytes)}) for verification.`);
-      await siteRef.set({ project_id: input.projectId, alias_of: null, owner_id: this.user.uid, status: previousSite?.status === "live" ? "live" : "verifying", slug, verifying_release_id: deploymentRef.id, verification_token: verificationToken, updated_at: nowTs(), created_at: createdAt }, { merge: true });
+      // A previously local/Docker-hosted project must serve the staged static
+      // release during verification. Leaving local_runtime attached routes
+      // /s/<slug> to the old container and falsely reports a bad deployment.
+      await siteRef.set({ project_id: input.projectId, alias_of: null, owner_id: this.user.uid, status: previousSite?.status === "live" ? "live" : "verifying", slug, local_runtime: null, verifying_release_id: deploymentRef.id, verification_token: verificationToken, updated_at: nowTs(), created_at: createdAt }, { merge: true });
       await deploymentRef.set({ publishing_status: "staged", verification_status: "running", updated_at: nowTs() }, { merge: true });
       const verification = await verifyPublishedDeployment({ origin: siteOrigin(), slug, files: built.artifacts, staging: { releaseId: deploymentRef.id, token: verificationToken } });
       if (!verification.ok) {
@@ -316,6 +320,11 @@ export class FirestoreDeploymentProvider {
         { merge: true },
       );
       await this.persistLog(deploymentRef.id, log, "live");
+      if (typeof previousRuntime?.container === "string") {
+        // The public release now serves the verified static snapshot. Retire
+        // only the old container belonging to this project's previous release.
+        await stopLocalProjectRuntime(previousRuntime.container).catch(() => {});
+      }
       await this.notify(input.projectId, slug);
 
       return {
@@ -338,7 +347,7 @@ export class FirestoreDeploymentProvider {
       };
     } catch (error) {
       // A failed candidate must never replace the last working release.
-      await siteRef.set({ status: previousSite?.status ?? "failed", deployment_id: previousSite?.deployment_id ?? null, live_release_id: previousSite?.live_release_id ?? null, verifying_release_id: null, verification_token: null, updated_at: nowTs() }, { merge: true }).catch(() => {});
+      await siteRef.set({ status: previousSite?.status ?? "failed", deployment_id: previousSite?.deployment_id ?? null, live_release_id: previousSite?.live_release_id ?? null, local_runtime: previousSite?.local_runtime ?? null, verifying_release_id: null, verification_token: null, updated_at: nowTs() }, { merge: true }).catch(() => {});
       if (stage) await stage.restore().catch(() => {});
       const message = deploymentMessage(error);
       push("error", message);

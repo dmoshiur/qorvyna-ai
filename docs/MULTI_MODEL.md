@@ -65,7 +65,15 @@ A provider rate-limit response cools the model down using Retry-After when avail
 
 The live model pool was checked on 2026-12-15 and returned the three routes
 listed above. This confirms configuration and provider catalogs, not a fresh
-billable full Agent build after deploying v16. A stage that exceeds a model's
+billable full Agent build after deploying v17. A stage that exceeds a model's
 TPM budget or times out should continue to the next configured route; confirm
 the stage log names the fallback model and that generated files were saved
 before presenting the run as successful.
+
+## Static publish verification
+
+Release v17 fixes verification for projects previously served by a local
+container. During verification, the staged static release now receives the
+request instead of the old container. If verification fails, the previous
+runtime is restored; after a successful publish, only that project's old
+container is retired.
