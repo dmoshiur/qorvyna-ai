@@ -27,6 +27,7 @@ import { AIConfigurationError, type AIRouteTarget } from "@/lib/ai/config";
 import { resolvePool } from "@/lib/ai/models/pool";
 import { modelById, modelLabel } from "@/lib/ai/models/registry";
 import { completeWithFallback, fallbackBackoffMs, type ModelAttempt } from "@/lib/ai/orchestrator/run";
+import { estimateMessages } from "@/lib/ai/orchestrator/context";
 import {
   classifyDesignRevision, createDesignSpec, designFingerprint, designPlanPrompt, formatDesignSpecForPrompt, isWebsiteRequest,
   mergeModelDesignSpec, parseStoredDesignSpec, reviseDesignSpec, serializeDesignSpec, type DesignRevision, type SiteDesignSpec,
@@ -611,12 +612,20 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       const members = await getTeam();
       if (!members.length) throw new AIConfigurationError(true);
       const candidates = stageCandidates(stage, members, fallbackPool);
+      // Leave headroom under the common 8k TPM gateway accounts. Groq counts
+      // the requested output allowance against TPM before generation starts;
+      // a fixed 8k output reservation rejects even compact, valid Agent work.
+      const inputBudget = estimateMessages(request.messages) + estimateMessages([{ role: "user", content: JSON.stringify(request.tools ?? []) }]);
+      const boundedRequest = {
+        ...request,
+        maxTokens: Math.max(512, Math.min(request.maxTokens ?? 1024, 7_500 - inputBudget)),
+      };
       const stepId = `build-${stage}`;
       const startedAt = now();
       // Walk the enabled + available pool in routing-priority order. A provider
       // error moves on to the next model; only when all of them fail does this
       // throw, and the caller pauses the build with the full list of attempts.
-      const { completed, attempts } = await withStageHeartbeat(stage === "repair" || stage === "review" ? "validate" : "generate", () => completeWithFallback(candidates, () => request, {
+      const { completed, attempts } = await withStageHeartbeat(stage === "repair" || stage === "review" ? "validate" : "generate", () => completeWithFallback(candidates, () => boundedRequest, {
         maxWaitMs: 8_000,
         backoffMs: FALLBACK_BACKOFF_BASE_MS,
         onAttempt: (attempt, index) => reportStageAttempt(stage, stepId, attempt, index),

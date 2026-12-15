@@ -78,6 +78,7 @@ request instead of the old container. If verification fails, the previous
 runtime is restored; after a successful publish, only that project's old
 container is retired.
 
-Release v18 also bounds Agent source context and generated output for providers
-with 8,000-token-per-minute quotas. This prevents an oversized output-token
-reservation from making an otherwise valid build fail before generation.
+Release v18 bounds Agent source context; release v19 dynamically fits each
+Agent output-token allowance under a conservative 7,500-token TPM budget,
+including Groq's up-front reservation. This prevents oversized requests from
+being rejected before generation.
