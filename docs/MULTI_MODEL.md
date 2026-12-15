@@ -45,10 +45,14 @@ model cannot block a project build when another provider is ready. Each stage
 tries its candidate list in order and records the provider/model attempts in
 the build log and AgentOps. Manual model selection in Chat remains strict.
 
-Production verification on 2026-12-15 resolved Arena `glm-5p3` followed by
-Groq GPT OSS 120B and 20B; when Arena could not complete, the Agent generated
-the watch-brand project with Groq GPT OSS 120B and published it. Availability
-still depends on the configured credentials and each provider's live catalog.
+Production verification on 2026-12-15 resolved the Agent pool as Arena
+`glm-5p3`, Groq GPT OSS 120B, and Groq GPT OSS 20B. The Agent fallback source
+is included in release v16. An earlier live task stopped on the old v15 bundle,
+which still locked Agent to Arena; restarting the scheduled-task wrapper alone
+did not replace its child Node process. Confirm the listener on port 3003 uses
+the intended release after a restart. Model-catalog availability does not
+guarantee every generation succeeds; inspect per-stage provider attempts and
+saved files before claiming completion.
 
 ## Rate budgets
 
@@ -57,9 +61,11 @@ per model. The per-minute budgets are QORVYNA's own scheduling limits
 (`QORVYNA_MODEL_TPM_<KEY>`; the earlier `MATRIX_MODEL_TPM_<KEY>` is still read), not a statement of the provider account's quota.
 A provider rate-limit response cools the model down using Retry-After when available, otherwise 30 seconds. Groq keys with unknown organization identity share per-model limit state per process.
 
-## Not verified in the build environment
+## Verification limits
 
-No provider key was available where this was developed, so behaviour is covered
-by tests against a simulated provider (`tests/multi-model.test.ts`), not by
-live calls. Which of the extra models your Groq account actually offers is
-shown on the Models page once deployed.
+The live model pool was checked on 2026-12-15 and returned the three routes
+listed above. This confirms configuration and provider catalogs, not a fresh
+billable full Agent build after deploying v16. A stage that exceeds a model's
+TPM budget or times out should continue to the next configured route; confirm
+the stage log names the fallback model and that generated files were saved
+before presenting the run as successful.

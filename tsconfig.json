@@ -38,9 +38,10 @@
     ".next-apps-release-20261215-v12/types/**/*.ts",
     ".next-apps-release-20261215-v13/types/**/*.ts",
     ".next-apps-release-20261215-v14/types/**/*.ts",
+    ".next-apps-release-20261215-v15/types/**/*.ts",
     ".next/types/**/*.ts",
     "next-env.d.ts",
-    ".next-apps-release-20261215-v15/types/**/*.ts"
+    ".next-apps-release-20261215-v16/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
