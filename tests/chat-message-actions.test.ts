@@ -28,7 +28,10 @@ import {
 const stub: FirestoreStub = sharedFirestoreStub();
 const db = stub as unknown as Db;
 const UID = "probe-user-1";
-const headers = { Authorization: "Bearer aaa.bbb.ccc", "Content-Type": "application/json" };
+// The route authenticates browser requests with the HttpOnly session cookie.
+// A dummy Bearer token bypasses this mocked session boundary and is rejected
+// by real token verification.
+const headers = { Cookie: "__session=test-session", Origin: "http://localhost:3000", "Content-Type": "application/json" };
 const behavior: { current: StubBehavior } = { current: { kind: "ok", content: "FIRST ANSWER" } };
 
 async function post(body: Record<string, unknown>) {

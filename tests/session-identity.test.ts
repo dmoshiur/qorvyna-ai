@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   authorization: null as string | null,
-  verifyIdToken: vi.fn(), verifySessionCookie: vi.fn(), cookies: vi.fn(),
+  getAuthUser: vi.fn(), cookies: vi.fn(),
 }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers(mocks.authorization === null ? {} : { authorization: mocks.authorization }),
@@ -10,15 +10,17 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("@/lib/firebase/admin", () => ({
   adminConfigured: () => true,
-  adminAuth: () => ({ verifyIdToken: mocks.verifyIdToken, verifySessionCookie: mocks.verifySessionCookie }),
 }));
+vi.mock("@/lib/server/supabase-auth", () => ({ getAuthUser: mocks.getAuthUser }));
 import { getSessionUser } from "@/lib/firebase/session";
+
+const TOKEN = `header.${Buffer.from(JSON.stringify({ exp: 4_000_000_000, app_metadata: { providers: ["google"] } })).toString("base64url")}.signature`;
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.authorization = null;
-  mocks.cookies.mockResolvedValue({ get: () => ({ value: "valid-cookie" }) });
-  mocks.verifySessionCookie.mockResolvedValue({ uid: "cookie-user", email: "cookie@example.com" });
+  mocks.cookies.mockResolvedValue({ get: () => ({ value: TOKEN }) });
+  mocks.getAuthUser.mockResolvedValue({ id: "cookie-user", email: "cookie@example.com", email_confirmed_at: "2026-01-01T00:00:00Z", app_metadata: { providers: ["google"] } });
 });
 describe("explicit authentication identity", () => {
   it("uses cookie authentication when no authorization header is present", async () => {
@@ -26,7 +28,6 @@ describe("explicit authentication identity", () => {
   });
   it("does not downgrade an invalid bearer to an unrelated cookie identity", async () => {
     mocks.authorization = "Bearer revoked";
-    mocks.verifyIdToken.mockRejectedValue(new Error("revoked"));
     expect(await getSessionUser()).toBeNull();
     expect(mocks.cookies).not.toHaveBeenCalled();
   });
@@ -36,10 +37,10 @@ describe("explicit authentication identity", () => {
     expect(mocks.cookies).not.toHaveBeenCalled();
   });
   it("uses verified native identity rather than cookie identity", async () => {
-    mocks.authorization = "Bearer valid";
-    mocks.verifyIdToken.mockResolvedValue({ uid: "native-user", email_verified: true });
+    mocks.authorization = `Bearer ${TOKEN}`;
+    mocks.getAuthUser.mockResolvedValue({ id: "native-user", email: "native@example.com", email_confirmed_at: "2026-01-01T00:00:00Z", app_metadata: { providers: ["google"] } });
     expect((await getSessionUser())?.uid).toBe("native-user");
-    expect(mocks.verifyIdToken).toHaveBeenCalledWith("valid", true);
+    expect(mocks.getAuthUser).toHaveBeenCalledWith(TOKEN);
     expect(mocks.cookies).not.toHaveBeenCalled();
   });
 });

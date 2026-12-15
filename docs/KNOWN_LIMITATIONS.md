@@ -2,7 +2,7 @@
 
 Core live release checks: 14 Dec 2026; v9 AgentOps docs/UI update, v10 voice
 routing fix, v11 explicit-publish guard, and v12 public-doc update/health check:
-15 Dec 2026; full-suite rerun on v11: 15 Dec 2026. This file
+15 Dec 2026; full-suite rerun on v12: 15 Dec 2026. This file
 distinguishes live checks from source-level capabilities. A health response or
 a passing mock test is not end-to-end proof.
 
@@ -31,15 +31,18 @@ a passing mock test is not end-to-end proof.
   image returned HTTP 200. This verifies the existing site, not a new signed-in
   Agent Builder run.
 - Local Whisper, Piper and Ollama health endpoints returned HTTP 200.
-- TypeScript, the isolated Next.js production build and 38 focused tests passed.
+- TypeScript, the isolated Next.js production build and 38 focused tests passed
+  in the release check. In the 15 Dec follow-up, 42 focused auth, session,
+  message-action, and mirror reliability checks passed after updating their
+  test adapters to the current Supabase session boundary.
 
 ## Release blockers and partial areas
 
-- The full test suite is not green: 129 failures across 27 files, with 1,772
-  passing tests out of 1,901 (rerun on v11, 15 Dec 2026). Failures include Firebase-era
-  auth mocks, retired model-routing assumptions, old domain expectations, and
-  provider cases that still need independent triage. Do not report the full
-  suite as passing.
+- The full test suite is not green: 97 failures across 23 files, with 1,804
+  passing tests out of 1,901 (v12 follow-up, 15 Dec 2026). Remaining failures
+  include model/provider-routing expectations, Windows sandbox behavior, old
+  domain expectations, auth/role and UI cases, and other cases still needing
+  independent triage. Do not report the full suite as passing.
 - No signed-in Agent Builder run was completed end-to-end in this verification.
   Do not claim a successful generated site, publish, or deployment from this
   evidence. A judge demo should use a fresh build and independently open its

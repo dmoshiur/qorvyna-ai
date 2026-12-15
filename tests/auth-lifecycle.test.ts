@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock("firebase/auth", () => ({
+vi.mock("@/lib/auth/supabase-client", () => ({
   browserLocalPersistence: mocks.browserLocalPersistence,
   onAuthStateChanged: mocks.onAuthStateChanged,
   setPersistence: mocks.setPersistence,

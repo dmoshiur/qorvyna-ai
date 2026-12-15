@@ -26,6 +26,7 @@ vi.mock("@/lib/firebase/session", () => {
   const user = { uid: "chat-user", email: "chat@example.com", emailVerified: true };
   return {
     verifySession: vi.fn(async () => user),
+    verifyIdToken: vi.fn(async () => user),
     getSessionUser: async () => (sessionUid ? { uid: sessionUid, email: `${sessionUid}@matrix.test` } : null),
   };
 });
@@ -86,6 +87,10 @@ async function callRpc(action: string, args: Record<string, unknown> = {}) {
 
 beforeEach(async () => {
   process.env.PROVIDER_SECRET_KEY = SECRET;
+  // Force the in-memory provider-account fixture even when the workstation
+  // has private Supabase credentials in its developer environment.
+  vi.stubEnv("QORVYNA_SUPABASE_REST_URL", "");
+  vi.stubEnv("QORVYNA_SUPABASE_SERVICE_ROLE_KEY", "");
   vi.stubEnv("GROQ_API_KEY", "");
   for (let i = 2; i <= 8; i += 1) vi.stubEnv(`GROQ_API_KEY_${i}`, "");
   vi.stubEnv("GROQ_API_KEYS", "");

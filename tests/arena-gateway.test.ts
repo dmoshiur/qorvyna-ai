@@ -54,6 +54,11 @@ async function callRpc(action: string, args: Record<string, unknown> = {}) {
 
 beforeEach(async () => {
   process.env.PROVIDER_SECRET_KEY = SECRET;
+  // These cases exercise the in-memory DB adapter. A developer's local
+  // Supabase credentials must not silently switch provider storage to the
+  // network-backed implementation during the test run.
+  vi.stubEnv("QORVYNA_SUPABASE_REST_URL", "");
+  vi.stubEnv("QORVYNA_SUPABASE_SERVICE_ROLE_KEY", "");
   vi.stubEnv("GROQ_API_KEY", "");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "");
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "");

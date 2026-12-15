@@ -26,7 +26,7 @@ vi.mock("@/lib/firebase/admin", async () => {
 });
 vi.mock("@/lib/firebase/session", () => {
   const user = { uid: "single-model-user", email: "one@example.com", emailVerified: true };
-  return { verifySession: vi.fn(async () => user), getSessionUser: vi.fn(async () => user) };
+  return { verifySession: vi.fn(async () => user), verifyIdToken: vi.fn(async () => user), getSessionUser: vi.fn(async () => user) };
 });
 
 import { POST } from "../src/app/api/ai/route";

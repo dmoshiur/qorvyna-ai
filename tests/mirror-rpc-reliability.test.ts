@@ -126,6 +126,21 @@ vi.mock("next/headers", () => ({
   },
 }));
 
+// The application now verifies its Supabase session in `getSessionUser`;
+// stubbing Firebase Admin's legacy token verifier no longer intercepts the
+// authentication boundary. Keep these integration tests isolated by mapping
+// the fixture cookie/Bearer tokens at the current session adapter boundary.
+vi.mock("@/lib/firebase/session", () => ({
+  getSessionUser: async (request?: Request) => {
+    const authorization = request?.headers.get("authorization") ?? "";
+    const bearer = /^Bearer\s+(.+)$/i.exec(authorization)?.[1]?.trim();
+    const cookie = request?.headers.get("cookie") ?? "";
+    const session = /(?:^|;\s*)__session=([^;]+)/.exec(cookie)?.[1];
+    const match = bearer ? idTokenMap[bearer] : session ? sessionCookieMap[session] : undefined;
+    return match ? { ...match, emailVerified: true } : null;
+  },
+}));
+
 vi.mock("@/lib/firebase/admin", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/lib/firebase/admin")>();
   return {
@@ -453,7 +468,7 @@ describe("/mirror and /api/rpc end-to-end reliability", () => {
     expect(mirrorRes.body).toMatchObject({ success: true, data: { sessions: [] } });
   });
 
-  it("maps NotConfiguredError from adminDb() to 503 FIREBASE_NOT_CONFIGURED instead of an unhandled crash", async () => {
+  it("maps NotConfiguredError from adminDb() to 503 SUPABASE_NOT_CONFIGURED instead of an unhandled crash", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       adminDbFactory = () => {
@@ -466,7 +481,7 @@ describe("/mirror and /api/rpc end-to-end reliability", () => {
       expect(res.status).toBe(503);
       expect(res.body).toMatchObject({
         success: false,
-        error: { code: "FIREBASE_NOT_CONFIGURED" },
+        error: { code: "SUPABASE_NOT_CONFIGURED" },
       });
     } finally {
       errSpy.mockRestore();
