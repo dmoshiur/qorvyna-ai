@@ -2,8 +2,8 @@
 
 Core live release checks: 14 Dec 2026; v9 AgentOps docs/UI update, v10 voice
 routing fix, v11 explicit-publish guard, v12 public-doc update/health check,
-and v13 confirmed-email session fix: 15 Dec 2026. This file
-distinguishes live checks from source-level capabilities. A health response or
+v13 server confirmation check, and v14 middleware redirect-loop fix: 15 Dec
+2026. This file distinguishes live checks from source-level capabilities. A health response or
 a passing mock test is not end-to-end proof.
 
 ## Verified in the current release
@@ -30,27 +30,31 @@ a passing mock test is not end-to-end proof.
 - On 15 Dec, `paper.thamjj13.top` and its HTML, actual CSS, JavaScript and hero
   image returned HTTP 200. This verifies the existing site, not a new signed-in
   Agent Builder run.
-- On v13, the login page served the v13 build ID from both the local release and
-  `https://qorvyna.online`. Public `/api/ping` and `/api/health` returned HTTP
-  200; database, auth and Agent AI reported reachable/online. Confirmed-email
-  Supabase users can now mint sessions using the Auth user confirmation record,
-  while unconfirmed email-provider users remain blocked. Focused session tests
-  passed 6/6.
+- On v14, confirmed Supabase email sessions without a Firebase-only
+  `email_verified` JWT claim pass middleware routing, while expired cookies are
+  still redirected. The server session adapter remains the authority for email
+  confirmation. Focused middleware and session checks passed 11/11; v14 built
+  successfully in an isolated release directory. The v14 build ID was verified
+  on both the local server and public login page. Public `/api/ping` and
+  `/api/health` returned HTTP 200, and logged-out `/chat` still redirects to
+  `/login`.
 - Local Whisper, Piper and Ollama health endpoints returned HTTP 200.
 - TypeScript, the isolated Next.js production build and 38 focused tests passed
-  in the release check. In the 15 Dec follow-up, 127 focused auth/session,
-  message-action, mirror, provider-routing, sandbox, role and live-voice UI checks passed;
+  in the release check. In the 15 Dec follow-up, 132 focused auth/session,
+  message-action, mirror, provider-routing, sandbox, role and live-voice UI
+  checks passed;
   TypeScript also passed after the routing and sandbox fallback fixes.
 
 ## Release blockers and partial areas
 
-- The full test suite is not green: 56 failures across 17 test files, with 1,847
-  passing tests out of 1,903 (v13 follow-up, 15 Dec 2026). The admin-role test
+- The full test suite is not green: 56 failures across 17 test files, with 1,849
+  passing tests out of 1,905 (v14 follow-up, 15 Dec 2026). The v14 middleware
+  routing fix has focused coverage. The admin-role test
   adapters were updated after the first full run; the focused role suites now
   pass 30/30, the Gemini Live UI lifecycle checks pass 4/4, and the confirmed-
   email session checks pass 6/6. Remaining
-  failures include auth/role and UI cases, historical model-routing expectations, old
-  domain assumptions, and email/deployment behavior still needing independent
+  failures include auth/role and UI cases, historical model-routing
+  expectations, old domain assumptions, and email/deployment behavior still needing independent
   triage. The Windows sandbox fixture and its allowlisted fallback now pass.
   Do not report the full suite as passing.
 - No signed-in Agent Builder run was completed end-to-end in this verification.

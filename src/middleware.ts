@@ -138,9 +138,13 @@ export async function middleware(request: NextRequest) {
   }
   const cookie = request.cookies.get(SESSION_COOKIE)?.value;
   const payload = cookie ? decodePayload(cookie) : null;
-  const passwordEmailVerified =
-    !payload?.app_metadata?.providers?.includes("email") || payload.email_verified === true;
-  const valid = payload?.exp != null && payload.exp > Date.now() / 1000 && passwordEmailVerified;
+  // Supabase access tokens do not use Firebase's `email_verified` claim
+  // consistently. Email confirmation is authoritatively checked by the server
+  // session adapter against Supabase Auth before the cookie is minted and on
+  // every protected server request. Middleware only provides a fast routing
+  // hint; requiring this optional claim here causes confirmed users to loop
+  // between /chat and /login.
+  const valid = payload?.exp != null && payload.exp > Date.now() / 1000;
 
   // Signed in with a live session cookie → auth pages bounce to the app.
   if (valid && isAuthPage(pathname)) {
