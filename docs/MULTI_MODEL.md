@@ -64,11 +64,13 @@ A provider rate-limit response cools the model down using Retry-After when avail
 ## Verification limits
 
 The live model pool was checked on 2026-12-15 and returned the three routes
-listed above. This confirms configuration and provider catalogs, not a fresh
-billable full Agent build after deploying v17. A stage that exceeds a model's
-TPM budget or times out should continue to the next configured route; confirm
-the stage log names the fallback model and that generated files were saved
-before presenting the run as successful.
+listed above. After v21 deployed, Agent repaired the Applex smartphone landing
+page using Groq GPT OSS 120B, passed the local build and endpoint check, and
+published it. The public URL returned HTTP 200 and served a complete 11,359-byte
+HTML document: https://applex-phone-2026.thamjj13.top. Earlier attempts also
+observed GLM timeouts, a Groq TPM rejection and a four-site host capacity limit;
+the output budget, HTML validation and local site capacity were addressed before
+this successful run.
 
 ## Static publish verification
 

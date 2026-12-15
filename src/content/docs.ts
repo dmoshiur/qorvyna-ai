@@ -148,7 +148,8 @@ export const DOC_SECTIONS: DocSection[] = [
         "If you asked it to publish, the public address appears only after the host reports the site live.",
       ]},
       { t: "h2", text: "Which model runs Agent tasks" },
-      { t: "p", text: "Agent builds use the enabled Arena AI main gateway only. Chat and Code can use their own configured routes; a Chat or Code model is never silently substituted for the Agent model. If Arena is unavailable, the task reports that clearly and keeps the saved project files safe." },
+      { t: "p", text: "Agent starts with the enabled administrator main gateway, then can fall back stage by stage to other configured coding-capable models that are currently available. It records model attempts in the build log and AgentOps. Provider rate limits, timeouts and output limits are respected; if no route can finish, the task pauses or fails with the saved files preserved." },
+      { t: "p", text: "Generated HTML is checked for a complete document before it is saved. If a response ends mid-file, Agent continues it in bounded chunks; incomplete HTML is repaired or rejected before build and publish." },
       { t: "h2", text: "If you ask in Chat instead" },
       { t: "p", text: "Ask for the same kind of work in ordinary chat and nothing is sent to the AI. A card appears — Awaiting approval — with two choices: Run with Agent, which carries the request out for real, or Answer in chat instead, which gives you advice or code and changes nothing. If a chat reply ever sounds as if it changed your project, it is marked Text only, with a button to run the request properly." },
       { t: "h2", text: "How every task ends" },
@@ -158,6 +159,8 @@ export const DOC_SECTIONS: DocSection[] = [
         "Blocked — it cannot run until something else changes, for example no project was chosen or publishing is not set up. The obstacle and the next step are named.",
         "Awaiting approval — it is waiting for your go-ahead.",
       ]},
+      { t: "h2", text: "Verified production example" },
+      { t: "p", text: "On 2026-12-15, Agent repaired and published the Applex smartphone landing page. The local build and HTTP check passed, and the public URL returned HTTP 200: https://applex-phone-2026.thamjj13.top." },
       { t: "callout", tone: "info", text: "These states come from the record of the run, not from what the AI says about itself. Open Deployment details on any run to see its steps, changed files, checks and logs." },
       { t: "h2", text: "GitHub connection and push" },
       { t: "ol", items: [
