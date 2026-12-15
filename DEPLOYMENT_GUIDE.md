@@ -94,9 +94,10 @@ should remain independent of the QORVYNA web task.
 The base release was checked on 14 Dec 2026 on local port 3003 and the public
 origin. Release v9 on 15 Dec added the AgentOps guide and corrected the storage
 warning. Release v10 corrected local/hosted speech routing. Release v11 made
-public project publishing require an explicit publish action; local website
-detection alone no longer publishes. The build passed, the browser smoke
-passed, and public/local health plus `/docs/agentops` were rechecked. Paper
-Nest returned HTTP 200 with its actual CSS, JS and hero image. A signed-in
+public project publishing require an explicit publish action; v12 publishes
+this rule on `/docs/projects`. Local website detection alone no longer
+publishes. The v12 build and browser smoke passed; public/local health,
+`/docs/projects`, and `/docs/agentops` were rechecked. Paper Nest returned
+HTTP 200 with its actual CSS, JS and hero image. A signed-in
 Agent build and a real live voice conversation remain unverified. See
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) before a public demo.

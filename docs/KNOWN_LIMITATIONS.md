@@ -1,8 +1,8 @@
 # QORVYNA — verified status and limitations
 
 Core live release checks: 14 Dec 2026; v9 AgentOps docs/UI update, v10 voice
-routing fix, v11 explicit-publish guard and health/doc recheck: 15 Dec 2026;
-full-suite rerun: 15 Dec 2026. This file
+routing fix, v11 explicit-publish guard, and v12 public-doc update/health check:
+15 Dec 2026; full-suite rerun on v11: 15 Dec 2026. This file
 distinguishes live checks from source-level capabilities. A health response or
 a passing mock test is not end-to-end proof.
 
@@ -24,6 +24,9 @@ a passing mock test is not end-to-end proof.
   publish: only `input.actions.publish` takes the local publication branch.
   Build/publish policy, intent and deployment-run checks passed (66 tests), as
   did typecheck, production build, and desktop/mobile browser smoke.
+- On v12, `/docs/projects` publicly explains that a website request does not
+  publish on its own and that an explicit publish request is required. The
+  live page was checked for the text; production build and browser smoke passed.
 - On 15 Dec, `paper.thamjj13.top` and its HTML, actual CSS, JavaScript and hero
   image returned HTTP 200. This verifies the existing site, not a new signed-in
   Agent Builder run.

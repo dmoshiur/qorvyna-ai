@@ -80,7 +80,8 @@ docs, and desktop/mobile browser smoke were rechecked. Agent health reported
 Arena AI `glm-5p3` during the 14 Dec check.
 On 15 Dec, v11 changed local website detection so it starts the isolated runtime
 without publishing unless the resolved request explicitly asks to publish;
-the preview/publish regression checks and browser smoke passed.
+the preview/publish regression checks and browser smoke passed. Release v12
+publishes that explicit preview/publish boundary in `/docs/projects`.
 These checks do not establish a successful signed-in Agent build, a complete
 spoken Bengali conversation, full MCP provider authorization, or a green full
 test suite.

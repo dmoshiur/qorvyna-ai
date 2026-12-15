@@ -405,7 +405,7 @@ export const DOC_SECTIONS: DocSection[] = [
         "Review the changed-file list and build/validation result when the task ends.",
       ]},
       { t: "h2", text: "Preview and publish" },
-      { t: "p", text: "Preview support depends on the project's runtime. Static HTML/CSS/JavaScript can be rendered in the sandbox; framework projects require the configured build and hosting runtime. A public URL is shown only when the hosting service reports a live deployment." },
+      { t: "p", text: "Preview support depends on the project's runtime. Static HTML/CSS/JavaScript can be rendered in the sandbox; framework projects require the configured build and hosting runtime. Detecting or creating a website does not publish it: QORVYNA publishes only after the request explicitly asks for publishing. A public URL is shown only when the hosting service reports a live deployment." },
       { t: "h2", text: "Keep a copy" },
       { t: "p", text: "Export project files or connect GitHub and review a commit or pull request before sending it. Do not assume an Agent task is backed up until you see the export or remote repository update." },
     ],
