@@ -104,6 +104,14 @@ export type BuildPipelineInput = {
 
 export type BuildPipelineResult = { run: BuildRun; reply: string; projectId: string | null };
 
+function isIncompleteHtmlFile(file: { path: string; content: string }): boolean {
+  if (!/\.html?$/i.test(file.path)) return false;
+  const html = file.content;
+  return !/<\s*!doctype\s+html\b/i.test(html) || !/<\s*html\b/i.test(html) ||
+    !/<\s*head\b/i.test(html) || !/<\s*body\b/i.test(html) ||
+    !/<\/\s*body\s*>/i.test(html) || !/<\/\s*html\s*>/i.test(html);
+}
+
 /** Detect prompts that need a framework or server runtime. */
 export function requiresNonStaticRuntime(prompt: string): boolean {
   return /\b(?:python|django|flask|fastapi|rust|cargo|golang|go\s+(?:app|service|program|server|cli)|java|spring\s+boot|c\+\+|c#|dotnet|\.net|php|laravel|ruby|rails|kotlin|swift|dart|flutter|react(?:\.js)?|next\.?js|vue(?:\.js)?|angular|svelte|typescript|tsx|jsx|node\.js|node\s+(?:app|server|service|project|backend)|npm\s+(?:install|run|create|build)|pnpm|yarn|vite|webpack|express|backend|api\s+server|command.line|cli\s+app)(?:\b|(?<=[+#]))/i.test(prompt);
@@ -865,6 +873,54 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
         note("generate", "info", "The provider asked for input; no project files were generated, validated or published.");
         await emit("generate");
         return done(run);
+      }
+      // File protocol markers alone are not proof that HTML is complete: a
+      // provider can close the marker after returning only a partial fragment.
+      // Repair malformed HTML as a whole file, then refuse to persist it if it
+      // still lacks the document skeleton and closing tags.
+      for (let repairIndex = 0; repairIndex < 2; repairIndex += 1) {
+        const brokenHtml = parsed.files.find(isIncompleteHtmlFile);
+        if (!brokenHtml) break;
+        note("generate", "warn", `${brokenHtml.path} is not a complete HTML document; asking the Agent to return that file in full.`);
+        await emit("generate");
+        try {
+          const repaired = await completeAs("implement", {
+            messages: [
+              { role: "system", content: agentPrompt() },
+              { role: "system", content: "Return one complete, valid HTML document in a single QORVYNA_FILE block. Include doctype, html, head, body, and their closing tags. Preserve the requested brand and design. Do not refer to missing local assets." },
+              { role: "user", content: `Original request: ${input.prompt.slice(0, 1_200)}\nReplace the incomplete file ${brokenHtml.path} with a complete document. Current incomplete file:\n<<<QORVYNA_FILE path="${brokenHtml.path}">>>\n${brokenHtml.content.slice(0, 24_000)}\n<<<END_QORVYNA_FILE>>>` },
+            ],
+            temperature: 0.1,
+            maxTokens: 5000,
+            aggregateStream: true,
+            deadlineAt: aiDeadline,
+            requestId: input.requestId ? `${input.requestId}-html-repair-${repairIndex + 1}` : undefined,
+          });
+          useModel(repaired);
+          const candidate = classifyAgentOutput(repaired.response.content ?? "", repaired.response.toolCalls ?? []);
+          const completeFile = candidate.files.find((file) => file.path === brokenHtml.path && !isIncompleteHtmlFile(file));
+          if (!completeFile) {
+            note("generate", "warn", `${brokenHtml.path} is still incomplete after the repair attempt.`);
+            break;
+          }
+          const escapedPath = brokenHtml.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const block = new RegExp(`<<<${FILE_TAG}\\s+path="${escapedPath}"\\s*>>>[\\s\\S]*?<<<END_${FILE_TAG}>>>`);
+          if (block.test(raw)) {
+            raw = raw.replace(block, `<<<QORVYNA_FILE path="${completeFile.path}">>>\n${completeFile.content}\n<<<END_QORVYNA_FILE>>>`);
+          } else {
+            raw = `${raw}\n<<<QORVYNA_FILE path="${completeFile.path}">>>\n${completeFile.content}\n<<<END_QORVYNA_FILE>>>`;
+          }
+          calls = repaired.response.toolCalls ?? calls;
+          parsed = classifyAgentOutput(raw, calls);
+        } catch (error) {
+          note("generate", "warn", `HTML repair failed (${error instanceof Error ? error.message.slice(0, 100) : "provider error"}).`);
+          await emit("generate");
+          break;
+        }
+      }
+      const incompleteHtml = parsed.files.find(isIncompleteHtmlFile);
+      if (incompleteHtml) {
+        return await abort("AI_OUTPUT_INCOMPLETE", `${incompleteHtml.path} did not contain a complete HTML document. No partial file was saved; retry the Agent task.`, "generate");
       }
       if (!parsed.files.length && !agentGenerationIncomplete(raw)) {
         // The provider may have ignored the generation contract. Try one

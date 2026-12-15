@@ -87,3 +87,7 @@ Release v20 continues a truncated Agent file in compact, file-scoped chunks
 instead of replaying the entire project prompt for one oversized retry. It
 persists no incomplete file and proceeds to validation only after the file
 protocol is closed.
+
+Release v21 also checks each generated HTML page for a complete document
+skeleton and closing tags. If a provider closes its file marker around a
+truncated HTML fragment, the Agent repairs the full page or stops before saving.
