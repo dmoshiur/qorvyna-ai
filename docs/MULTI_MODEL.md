@@ -82,3 +82,8 @@ Release v18 bounds Agent source context; release v19 dynamically fits each
 Agent output-token allowance under a conservative 7,500-token TPM budget,
 including Groq's up-front reservation. This prevents oversized requests from
 being rejected before generation.
+
+Release v20 continues a truncated Agent file in compact, file-scoped chunks
+instead of replaying the entire project prompt for one oversized retry. It
+persists no incomplete file and proceeds to validation only after the file
+protocol is closed.

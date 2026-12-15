@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $port = 3003
-$distDirectory = ".next-apps-release-20261215-v19"
+$distDirectory = ".next-apps-release-20261215-v20"
 $distPath = Join-Path $repoRoot $distDirectory
 $env:QORVYNA_BUILD_DIST_DIR = $distDirectory
 $baseUrl = "http://127.0.0.1:$port"
