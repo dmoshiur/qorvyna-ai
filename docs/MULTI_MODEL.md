@@ -77,3 +77,7 @@ container. During verification, the staged static release now receives the
 request instead of the old container. If verification fails, the previous
 runtime is restored; after a successful publish, only that project's old
 container is retired.
+
+Release v18 also bounds Agent source context and generated output for providers
+with 8,000-token-per-minute quotas. This prevents an oversized output-token
+reservation from making an otherwise valid build fail before generation.

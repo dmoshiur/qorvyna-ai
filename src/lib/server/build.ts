@@ -460,7 +460,12 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       // Qwen code prompts are token-dense. Leave room in the configured
       // context for system instructions and a useful generated patch.
       ? Math.max(8_000, Math.min(24_000, Math.floor((localContextTokens - 11_000) * 2.5)))
-      : undefined;
+      // Cloud providers can also impose per-minute token caps much smaller
+      // than their context window. A full generated site plus the Agent's
+      // instructions and output reservation can exceed those caps before a
+      // model even starts. Include a compact set of relevant source files;
+      // omitted paths stay protected from overwrite by the formatter.
+      : Math.max(8_000, Math.min(12_000, Number(process.env.QORVYNA_AGENT_CONTEXT_CHARS) || 12_000));
     const projectFilesContext = formatProjectFilesForContext(before, input.prompt, projectContextChars
       ? { maxTotalChars: projectContextChars, maxFileChars: projectContextChars }
       : undefined);
@@ -775,7 +780,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       let raw = "";
       let calls: NonNullable<Awaited<ReturnType<typeof completeWithModel>>["response"]["toolCalls"]> = [];
       try {
-        const completion = await completeAs("implement", { messages, temperature: generationTemperature, maxTokens: 16384, aggregateStream: true, deadlineAt: aiDeadline, requestId: input.requestId ?? undefined });
+        const completion = await completeAs("implement", { messages, temperature: generationTemperature, maxTokens: 5000, aggregateStream: true, deadlineAt: aiDeadline, requestId: input.requestId ?? undefined });
         useModel(completion);
         raw = completion.response.content ?? "";
         calls = completion.response.toolCalls ?? [];
@@ -804,7 +809,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
               { role: "user", content: "Your previous response was cut off. Return complete QORVYNA_FILE block(s) for the requested project. Do not claim completion until every file is closed with <<<END_QORVYNA_FILE>>> and do not repeat file content already provided." },
             ],
             temperature: 0.1,
-            maxTokens: 16384,
+            maxTokens: 5000,
             aggregateStream: true,
             deadlineAt: aiDeadline,
             requestId: input.requestId ? `${input.requestId}-continue` : undefined,
@@ -837,7 +842,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
         try {
           const retry = await completeAs("implement", {
             messages: [...messages, { role: "assistant", content: raw }, { role: "user", content: "The task is ready for implementation. Return actual complete project files (QORVYNA_FILE blocks or filename-tagged code fences), not a summary of the work. If an essential detail is missing, ask one specific question instead." }],
-            temperature: 0.1, maxTokens: 16384, aggregateStream: true, deadlineAt: aiDeadline, requestId: input.requestId ? `${input.requestId}-files` : undefined,
+            temperature: 0.1, maxTokens: 5000, aggregateStream: true, deadlineAt: aiDeadline, requestId: input.requestId ? `${input.requestId}-files` : undefined,
           });
           useModel(retry);
           const candidate = classifyAgentOutput(retry.response.content ?? "", retry.response.toolCalls ?? []);
@@ -885,7 +890,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
                 { role: "assistant", content: lastInvalid.slice(0, 12_000) },
                 { role: "user", content: `The previous answer was rejected because it did not contain a runnable ${requestedStack} project. The existing project metadata may say html/static; ignore that stale metadata because the latest user request explicitly selects this stack. Return complete QORVYNA_FILE blocks now. For React/Vite, include package.json with react, react-dom and vite plus build and start scripts, index.html, src/main.jsx and src/App.jsx. The build must create dist/index.html so this site can be published. Preserve the requested brand and content. Do not return static-only HTML, explanations, or ask for confirmation. Use complete files; server processes listen on 0.0.0.0 and process.env.PORT.` },
               ],
-              temperature: 0.2, maxTokens: 16384, aggregateStream: true, deadlineAt: aiDeadline,
+              temperature: 0.2, maxTokens: 5000, aggregateStream: true, deadlineAt: aiDeadline,
               requestId: input.requestId ? `${input.requestId}-runtime-files-${retryIndex + 1}` : undefined,
             });
             useModel(retry);
@@ -928,7 +933,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
         try {
           const retry = await completeAs("implement", {
             messages: [...messages, { role: "assistant", content: raw.slice(0, 6000) }, { role: "user", content: `Your files did not change the saved project${wantsDesignChange ? "'s design" : ""}. Apply the request to the real files now: "${input.prompt.slice(0, 600)}". Return the complete new content of every file that must change${wantsDesignChange ? " (the HTML pages and stylesheet that define the look)" : ""} as QORVYNA_FILE blocks. The result must differ from the saved content.` }],
-            temperature: Math.max(0.5, generationTemperature), maxTokens: 16384, aggregateStream: true, deadlineAt: aiDeadline,
+            temperature: Math.max(0.5, generationTemperature), maxTokens: 5000, aggregateStream: true, deadlineAt: aiDeadline,
             requestId: input.requestId ? `${input.requestId}-change` : undefined,
           });
           useModel(retry);
@@ -1181,7 +1186,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
             { role: "user", content: `Files that need repair (complete current source):\n\n${context}${request.otherPaths.length ? `\n\nOther files in the project (unchanged, do not return them): ${request.otherPaths.slice(0, 80).join(", ")}` : ""}` },
             { role: "user", content: `${request.instruction}\n\nOriginal request, for intent only: "${input.prompt.slice(0, 500)}"` },
           ],
-          temperature: 0.1, maxTokens: 16384, aggregateStream: true, deadlineAt: aiDeadline + 20_000,
+          temperature: 0.1, maxTokens: 5000, aggregateStream: true, deadlineAt: aiDeadline + 20_000,
           requestId: input.requestId ? `${input.requestId}-repair-${request.attempt}` : undefined,
         });
         if (!run.model) run = { ...run, model: { provider: fix.target.provider, model: fix.target.model } };
@@ -1276,7 +1281,7 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
             { role: "user", content: sourceContext(files, "") },
             { role: "user", content: `A design review of this project found the problems below. Fix them in the real files and return ONLY the files you change, complete, as QORVYNA_FILE blocks. Keep the existing design, content and behaviour otherwise.\n\n${formatIssues(designProblems, 10)}` },
           ],
-          temperature: 0.2, maxTokens: 16384, aggregateStream: true, deadlineAt: aiDeadline, requestId: input.requestId ? `${input.requestId}-polish` : undefined,
+          temperature: 0.2, maxTokens: 5000, aggregateStream: true, deadlineAt: aiDeadline, requestId: input.requestId ? `${input.requestId}-polish` : undefined,
         }) : null;
         const polished = polish ? parseAgentResponse(polish.response.content ?? "", { allowUnlabelledFences: true, allowRawHtmlDocument: true }).files : [];
         const safe = polished.filter((file) => !shouldWithholdProjectFile(file.path, file.content, "utf8") && files.some((existing) => existing.path === file.path));
