@@ -142,6 +142,9 @@ vi.mock("firebase-admin/auth", () => ({
   }),
 }));
 vi.mock("@/lib/firebase/admin", () => ({
+  adminAuth: () => ({
+    async setCustomUserClaims(uid: string, value: unknown) { claims[uid] = value; },
+  }),
   nowTs: () => "TS",
   toTs: (v: unknown) => v,
   adminDb: () => ({}),

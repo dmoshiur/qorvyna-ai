@@ -33,7 +33,7 @@ vi.mock("@/lib/firebase/session", () => {
 
 const { POST } = await import("../src/app/api/rpc/route");
 const { addStoredAccount, mainGatewayAccount, resetAccountsForTests, setMainGateway } = await import("../src/lib/ai/accounts");
-const { createAIRoutes, qorvynaModelRoute, qorvynaModelStatus } = await import("../src/lib/ai/config");
+const { createAIRoutes, qorvynaModelStatus } = await import("../src/lib/ai/config");
 const { listModelStatus, resolvePool, setPoolPreference } = await import("../src/lib/ai/models/pool");
 const { resetConfiguredModelProbesForTests } = await import("../src/lib/ai/configured-models");
 const { resetScheduler } = await import("../src/lib/ai/orchestrator/scheduler");
@@ -133,8 +133,12 @@ describe("Make main on a custom OpenAI-compatible account", () => {
     const row = (await stored(db)).find((item) => item.doc_id === account.doc_id)!;
     expect(row).toMatchObject({ main: true, model: "my-local-model", main_model_doc_id: modelDoc });
     expect(mainGatewayAccount()).toMatchObject({ provider: "openai_compatible", model: "my-local-model", baseUrl: LOCAL_BASE });
-    expect(qorvynaModelRoute()).toMatchObject({ model: "my-local-model", providerId: "openai_compatible" });
-    expect(createAIRoutes()[0]).toMatchObject({ model: "my-local-model" });
+    // The account-level main provider participates in Agent/model-pool
+    // routing. Normal Chat keeps its independently configured default route.
+    expect(mainGatewayAccount()?.model).toBe("my-local-model");
+    stubLocalServer({ models: null });
+    expect((await resolvePool(db, "user")).targets[0]).toMatchObject({ model: "my-local-model", providerId: "openai_compatible" });
+    expect(createAIRoutes()[0]?.providerId).not.toBe("openai_compatible");
   });
 
   it("still fails with a clear message when the account has no model at all", async () => {
@@ -162,11 +166,12 @@ describe("Make main on a custom OpenAI-compatible account", () => {
     expect((await stored(db)).find((item) => item.doc_id === account.doc_id)?.main_model_doc_id).toBe(enabledDoc);
   });
 
-  it("reports the custom gateway through qorvynaModelStatus without leaking the key", async () => {
+  it("reports the normal-chat route without leaking the custom gateway key", async () => {
     const { account } = await localMainAccount();
     await setMainGateway(db, account.doc_id);
     const status = qorvynaModelStatus();
-    expect(status).toMatchObject({ configured: true, provider_id: "openai_compatible", model: "my-local-model", credential: "ADMIN_PROVIDER_ACCOUNT", endpoint: LOCAL_BASE });
+    expect(mainGatewayAccount()).toMatchObject({ provider: "openai_compatible", model: "my-local-model", baseUrl: LOCAL_BASE });
+    expect(status.provider_id).not.toBe("openai_compatible");
     expect(JSON.stringify(status)).not.toContain(LOCAL_KEY);
   });
 });

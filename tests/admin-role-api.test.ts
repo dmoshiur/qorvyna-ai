@@ -51,6 +51,10 @@ const fakeDb = {
 
 vi.mock("@/lib/firebase/admin", () => ({
   adminDb: () => fakeDb,
+  adminAuth: () => ({
+    async setCustomUserClaims(uid: string, value: unknown) { claims[uid] = value; },
+    async listUsers() { return { users: [] }; },
+  }),
   nowTs: () => "TS",
   toTs: (v: unknown) => v,
   adminConfigured: () => true,

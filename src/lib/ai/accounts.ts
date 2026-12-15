@@ -606,9 +606,40 @@ export async function setMainGateway(d: Db, docId: string | null, selectedModel?
     const target = docId ? rows.find((item) => item.id === docId) : null;
     if (docId && !target) throw new RpcError("NOT_FOUND", 404);
     if (target && !canBeMainGateway(String(target.provider))) throw new RpcError("INVALID_PROVIDER", 400);
+    let model = initialModel ?? "";
+    let selectedModelDocId = "";
+    if (target) {
+      const accountId = String(target.account_id ?? "");
+      const registered = (await import("@/lib/ai/provider-models")).listModelsForAccount(d, accountId);
+      const models = await registered;
+      const explicit = modelDocId ? models.find((item) => item.doc_id === modelDocId) : undefined;
+      if (modelDocId && (!explicit || !explicit.enabled)) throw new RpcError("INVALID_PROVIDER_MODEL", 400);
+      if (explicit) {
+        model = explicit.model_id;
+        selectedModelDocId = explicit.doc_id;
+      } else if (String(target.provider) === "openai_compatible") {
+        const selected = model
+          ? models.find((item) => item.enabled && item.model_id === model)
+          : models.find((item) => item.enabled);
+        if (selected) {
+          model = selected.model_id;
+          selectedModelDocId = selected.doc_id;
+        } else if (!model) {
+          throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Add a model before making this account the main gateway.");
+        }
+      } else {
+        model ||= sanitizeGatewayModel(String(target.model ?? "")) || defaultGatewayModel(String(target.provider));
+        if (model) selectedModelDocId = models.find((item) => item.enabled && item.model_id === model)?.doc_id ?? "";
+      }
+      if (!model) throw new RpcError("INVALID_PROVIDER_MODEL", 400, "Add a model before making this account the main gateway.");
+    }
     for (const item of rows) {
       const isMain = item.id === docId;
-      await d.collection(COLLECTION).doc(item.id).update({ main: isMain, ...(isMain && initialModel ? { model: initialModel } : {}) });
+      await d.collection(COLLECTION).doc(item.id).update({
+        main: isMain,
+        ...(isMain ? { enabled: true } : {}),
+        ...(isMain ? { model, main_model_doc_id: selectedModelDocId || null } : { main_model_doc_id: null }),
+      });
     }
     await ensureAccounts(d, true);
     return;

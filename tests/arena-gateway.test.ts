@@ -22,7 +22,7 @@ vi.mock("@/lib/firebase/session", () => ({
 
 const { POST } = await import("../src/app/api/rpc/route");
 const { addStoredAccount, ensureAccounts, listStoredAccounts, mainGatewayAccount, resetAccountsForTests, setMainGateway } = await import("../src/lib/ai/accounts");
-const { createAIRoutes, mainGatewayRoute, qorvynaModelRoute, qorvynaModelStatus } = await import("../src/lib/ai/config");
+const { createAIRoutes, mainGatewayRoute, qorvynaModelRoute, qorvynaModelStatus, resolveExecutionRoutes } = await import("../src/lib/ai/config");
 const { probeProvider, validateProviderKey } = await import("../src/lib/ai/providers");
 const { ARENA_DEFAULT_BASE_URL, ARENA_DEFAULT_MODEL, PROVIDERS, canBeMainGateway, normalizeProviderBaseUrl } = await import("../src/lib/ai/provider-types");
 
@@ -136,7 +136,7 @@ describe("main gateway storage", () => {
 });
 
 describe("routing with a main gateway", () => {
-  it("puts Arena first and keeps Groq as fallback; clearing restores default routing", async () => {
+  it("keeps normal Chat on its default route and pins Agent execution to Arena", async () => {
     vi.stubEnv("GROQ_API_KEY", GROQ_KEY);
     const arena = await addStoredAccount(db, { label: "Arena", apiKey: ARENA_KEY, addedBy: "u", provider: "arena" });
     expect(mainGatewayRoute()).toBeNull();
@@ -144,11 +144,11 @@ describe("routing with a main gateway", () => {
 
     await setMainGateway(db, arena.doc_id);
     const routes = createAIRoutes();
-    expect(routes[0]).toMatchObject({ providerId: "arena", model: "coding-router-preview", provider: "OpenAI" });
-    expect(routes.length).toBeGreaterThan(1);
-    expect(routes.slice(1).some((route) => route.providerId !== "arena")).toBe(true);
+    expect(routes[0]).toMatchObject({ providerId: "groq", model: "openai/gpt-oss-120b" });
+    expect(mainGatewayRoute()).toMatchObject({ providerId: "arena", model: "coding-router-preview" });
+    expect((await resolveExecutionRoutes(db)).routes).toMatchObject([{ providerId: "arena", model: "coding-router-preview" }]);
     const status = qorvynaModelStatus();
-    expect(status).toMatchObject({ configured: true, provider_id: "arena", provider: "Arena AI", credential: "ADMIN_PROVIDER_ACCOUNT", endpoint: "https://api.arena.ai/v1" });
+    expect(status).toMatchObject({ configured: true, provider_id: "groq", credential: "GROQ_API_KEY" });
 
     await setMainGateway(db, null);
     expect(createAIRoutes()[0]?.providerId).not.toBe("arena");

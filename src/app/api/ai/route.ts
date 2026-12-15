@@ -966,7 +966,9 @@ async function handleChat(d: Db, user: SessionUser, body: Record<string, unknown
     // Issue 7: safe quick-check commands offered as chips when the user asked to
     // run "something" without naming a literal command. The assistant still runs
     // a real command (never the canned "send the exact command" refusal).
-    const sandboxSuggestions = ["echo hello", "uname -a", "node -v", "ls -la"];
+    // Keep every quick command inside conversation-sandbox.ts's actual
+    // allowlist; a suggestion must be executable when no Agent model is ready.
+    const sandboxSuggestions = ["echo hello", "pwd", "ls", "ls -la"];
     if (!command && targets[0]?.client.supportsToolCalls) {
       try {
         const daytonaKey = (await resolveDaytonaCredentials())?.apiKey;
@@ -994,7 +996,7 @@ async function handleChat(d: Db, user: SessionUser, body: Record<string, unknown
     // Issue 7: a conversational run request with no literal command must still
     // produce real sandbox output. Run a sensible, safe default command so the
     // user sees a live result, and offer chips for other quick checks.
-    if (!command) command = sandboxSuggestions[1];
+    if (!command) command = sandboxSuggestions[0];
     let result: SandboxResult | null = null;
     if (command && !containsCredentials(command)) {
       // This dedicated flow is enabled only by an explicit execution request;

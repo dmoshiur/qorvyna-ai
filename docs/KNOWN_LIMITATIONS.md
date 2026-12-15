@@ -32,17 +32,19 @@ a passing mock test is not end-to-end proof.
   Agent Builder run.
 - Local Whisper, Piper and Ollama health endpoints returned HTTP 200.
 - TypeScript, the isolated Next.js production build and 38 focused tests passed
-  in the release check. In the 15 Dec follow-up, 42 focused auth, session,
-  message-action, and mirror reliability checks passed after updating their
-  test adapters to the current Supabase session boundary.
+  in the release check. In the 15 Dec follow-up, 121 focused auth/session,
+  message-action, mirror, provider-routing, sandbox and role checks passed;
+  TypeScript also passed after the routing and sandbox fallback fixes.
 
 ## Release blockers and partial areas
 
-- The full test suite is not green: 97 failures across 23 files, with 1,804
-  passing tests out of 1,901 (v12 follow-up, 15 Dec 2026). Remaining failures
-  include model/provider-routing expectations, Windows sandbox behavior, old
-  domain expectations, auth/role and UI cases, and other cases still needing
-  independent triage. Do not report the full suite as passing.
+- The full test suite is not green: 60 failures across 18 files, with 1,841
+  passing tests out of 1,901 (v12 follow-up, 15 Dec 2026). The admin-role test
+  adapters were updated after the first full run; the focused role suites now
+  pass 30/30. Remaining failures include auth/role and UI cases, historical model-routing expectations, old
+  domain assumptions, and email/deployment behavior still needing independent
+  triage. The Windows sandbox fixture and its allowlisted fallback now pass.
+  Do not report the full suite as passing.
 - No signed-in Agent Builder run was completed end-to-end in this verification.
   Do not claim a successful generated site, publish, or deployment from this
   evidence. A judge demo should use a fresh build and independently open its

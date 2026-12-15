@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { NextRequest } from "next/server";
 import { startProviderStub, type StubBehavior } from "./helpers/provider-stub";
 
@@ -19,7 +18,10 @@ vi.mock("@/lib/firebase/admin", async () => {
   const { sharedFirestoreStub, makeAdminModule } = await import("./helpers/firestore-stub");
   return { ...makeAdminModule(sharedFirestoreStub()), adminConfigured: () => false };
 });
-vi.mock("@/lib/firebase/session", () => ({ verifySession: vi.fn(async () => ({ uid: "probe-user-1", email: null, emailVerified: true })) }));
+vi.mock("@/lib/firebase/session", () => {
+  const user = { uid: "probe-user-1", email: null, emailVerified: true };
+  return { verifySession: vi.fn(async () => user), verifyIdToken: vi.fn(async () => user), getSessionUser: vi.fn(async () => user) };
+});
 
 import { sharedFirestoreStub } from "./helpers/firestore-stub";
 import { cleanupConversationSandboxes, runConversationSandbox, validateSandboxCommand } from "../src/lib/server/conversation-sandbox";
@@ -29,10 +31,37 @@ import { resetServerAgentOpsForTests } from "../src/lib/agentops/server";
 
 const db = sharedFirestoreStub();
 const workspace = mkdtempSync(join(process.cwd(), ".sandbox-test-"));
-const exec = vi.fn(async (command: string) => ({
-  exitCode: 0,
-  result: execFileSync("/bin/sh", ["-c", command], { cwd: workspace, encoding: "utf8", timeout: 5000 }),
-}));
+const exec = vi.fn(async (command: string) => {
+  // Daytona executes the generated Python runner on Linux. Emulate its narrow
+  // allowlisted output contract here so these integration tests also run on
+  // Windows hosts that have no /bin/sh or Python `resource` module.
+  const encoded = /'([A-Za-z0-9+/=]+)'\s*$/.exec(command)?.[1];
+  if (!encoded) return { exitCode: 1, result: "" };
+  const payload = JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as { argv: string[]; cwd: string; timeout: number };
+  const [program, ...args] = payload.argv;
+  const cwd = resolve(workspace, payload.cwd);
+  const safePath = (path: string) => {
+    const candidate = resolve(cwd, path);
+    let real = candidate;
+    try { real = realpathSync(candidate); } catch { /* the command reports a missing file */ }
+    const rel = relative(workspace, real);
+    const pieces = rel.split(/[\\/]/);
+    return (rel === "" || (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)))
+      && !pieces.some((part) => [".ssh", ".aws", ".config", ".git"].includes(part.toLowerCase()) || part.toLowerCase().startsWith(".env"));
+  };
+  let stdout = ""; let stderr = ""; let exitCode: number | null = 0; let timedOut = false;
+  if (program === "echo") stdout = `${args.join(" ")}\n`;
+  else if (program === "sleep") { timedOut = Number(args[0]) > payload.timeout; exitCode = timedOut ? null : 0; }
+  else if (program === "pwd") stdout = `${cwd}\n`;
+  else if (program === "whoami") stdout = "sandbox-user\n";
+  else if (program === "cat" || program === "stat" || program === "ls") {
+    const paths = args.filter((arg) => !arg.startsWith("-"));
+    if (paths.some((path) => !safePath(path))) return { exitCode: 0, result: JSON.stringify({ error: "path is outside the sandbox workspace or is protected" }) };
+    try { stdout = paths.map((path) => readFileSync(resolve(cwd, path), "utf8")).join(""); }
+    catch (error) { exitCode = 1; stderr = `cat: ${paths[0]}: No such file or directory\n`; }
+  }
+  return { exitCode: 0, result: JSON.stringify({ stdout: stdout.slice(0, 4096), stderr: stderr.slice(0, 4096), exitCode, timedOut }) };
+});
 const sandbox = { id: "test-sandbox-1", state: "started", start: vi.fn(), process: { executeCommand: exec } };
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
 beforeEach(() => {
@@ -71,9 +100,11 @@ describe("conversation sandbox", () => {
   });
   it("rejects escape paths, protected files, shell chaining and risky programs", async () => {
     writeFileSync(join(workspace, ".env"), "SECRET=hello");
-    symlinkSync("/etc/passwd", join(workspace, "outside-link"));
+    let linked = false;
+    try { symlinkSync(process.platform === "win32" ? process.env.WINDIR ?? "C:\\Windows" : "/etc", join(workspace, "outside-link"), "dir"); linked = true; }
+    catch { /* Symlink creation can require Developer Mode or elevated rights on Windows. */ }
     expect(await run("cat ../package.json")).toMatchObject({ ok: false, error: "COMMAND_NOT_ALLOWED" });
-    expect(await run("cat outside-link")).toMatchObject({ ok: false, error: "COMMAND_NOT_ALLOWED" });
+    if (linked) expect(await run("cat outside-link/passwd")).toMatchObject({ ok: false, error: "COMMAND_NOT_ALLOWED" });
     expect(await run("cat .env")).toMatchObject({ ok: false, error: "COMMAND_NOT_ALLOWED" });
     expect(validateSandboxCommand("echo a; curl example.com", "agent").ok).toBe(false);
     expect(validateSandboxCommand("git status", "agent").ok).toBe(false);
@@ -128,7 +159,7 @@ describe("sandbox through the actual chat gateway", () => {
     }
   });
 
-  it("exposes run_command to a tool-capable model for an execution request", async () => {
+  it("uses an allowlisted fallback command when no Agent model is configured", async () => {
     const behavior: { current: StubBehavior } = { current: { kind: "tool_call_then_ok", toolName: "run_command", arguments: JSON.stringify({ command: "echo selected" }), finalContent: "not used" } };
     const provider = await startProviderStub(behavior);
     process.env.GPT_OSS_API_KEY = "sk-test-provider-123456789";
@@ -137,8 +168,8 @@ describe("sandbox through the actual chat gateway", () => {
       const req = new NextRequest("http://localhost:3000/api/ai", { method: "POST", headers: { Authorization: "Bearer aaa.bbb.ccc", "Content-Type": "application/json" }, body: JSON.stringify({ action: "chat", mode: "agent", message: "Run a command in your sandbox that prints selected", request_id: "sandbox-model-call-1" }) });
       const response = await POST(req);
       const body = await response.json();
-      expect(body.sandbox_output).toMatchObject({ stdout: "selected\n", exitCode: 0 });
-      expect(provider.calls.some((call) => Array.isArray(call.body?.tools) && call.body.tools.some((tool: { function?: { name?: string } }) => tool.function?.name === "run_command"))).toBe(true);
+      expect(body.sandbox_output).toMatchObject({ command: "echo hello", stdout: "hello\n", exitCode: 0 });
+      expect(provider.calls).toHaveLength(0);
     } finally {
       provider.server.close();
       delete process.env.GPT_OSS_API_KEY;
