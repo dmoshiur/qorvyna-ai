@@ -209,10 +209,12 @@ responsive-width, offline-recovery, auth/CSRF, microphone-worklet, service
 worker, and public health checks. The focused routing, voice-response,
 media-policy and deployment-status tests pass (38 tests). Local Whisper, Piper
 and Ollama health endpoints responded successfully. A full-suite rerun on 15
-Dec reports 130 failures across 28 files and 1,770 passing tests out of 1,900;
+Dec reports 129 failures across 27 files and 1,772 passing tests out of 1,901;
 failures include Firebase-era auth mocks and retired model/domain assumptions,
 while provider cases still need triage. The v10 voice routing fix passed 36
-focused tests. Neither authenticated Agent Builder
+focused tests. In v11, a publish guard also ensures local website detection does
+not publish unless the resolved action explicitly requests it; 66 focused build
+policy/run tests passed. Neither authenticated Agent Builder
 completion nor a real Gemini Live conversation was verified in this release
 check. Do not describe every
 feature as bug-free until the failing suites and representative signed-in

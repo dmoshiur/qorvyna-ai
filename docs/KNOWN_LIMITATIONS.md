@@ -1,7 +1,8 @@
 # QORVYNA — verified status and limitations
 
-Core live release checks: 14 Dec 2026; v9 AgentOps docs/UI update and v10 voice
-routing fix, health/doc recheck: 15 Dec 2026; full-suite rerun: 15 Dec 2026. This file
+Core live release checks: 14 Dec 2026; v9 AgentOps docs/UI update, v10 voice
+routing fix, v11 explicit-publish guard and health/doc recheck: 15 Dec 2026;
+full-suite rerun: 15 Dec 2026. This file
 distinguishes live checks from source-level capabilities. A health response or
 a passing mock test is not end-to-end proof.
 
@@ -19,15 +20,20 @@ a passing mock test is not end-to-end proof.
 - On v10, `/api/ping`, `/api/health`, and the public AgentOps docs returned
   HTTP 200. Local Whisper health returned HTTP 200. Voice routing tests passed
   36 checks, and the desktop/mobile browser smoke passed.
-- `paper.thamjj13.top` served the Paper Nest project, and its HTML, CSS and
-  JavaScript returned HTTP 200.
+- On v11, a regression check confirms local website detection cannot itself
+  publish: only `input.actions.publish` takes the local publication branch.
+  Build/publish policy, intent and deployment-run checks passed (66 tests), as
+  did typecheck, production build, and desktop/mobile browser smoke.
+- On 15 Dec, `paper.thamjj13.top` and its HTML, actual CSS, JavaScript and hero
+  image returned HTTP 200. This verifies the existing site, not a new signed-in
+  Agent Builder run.
 - Local Whisper, Piper and Ollama health endpoints returned HTTP 200.
 - TypeScript, the isolated Next.js production build and 38 focused tests passed.
 
 ## Release blockers and partial areas
 
-- The full test suite is not green: 130 failures across 28 files, with 1,770
-  passing tests out of 1,900 (rerun on v10, 15 Dec 2026). Failures include Firebase-era
+- The full test suite is not green: 129 failures across 27 files, with 1,772
+  passing tests out of 1,901 (rerun on v11, 15 Dec 2026). Failures include Firebase-era
   auth mocks, retired model-routing assumptions, old domain expectations, and
   provider cases that still need independent triage. Do not report the full
   suite as passing.

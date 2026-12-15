@@ -78,12 +78,15 @@ corrected the storage warning; v10 made local Whisper opt-in by endpoint
 configuration while preserving hosted-provider fallback. Local/public health,
 docs, and desktop/mobile browser smoke were rechecked. Agent health reported
 Arena AI `glm-5p3` during the 14 Dec check.
+On 15 Dec, v11 changed local website detection so it starts the isolated runtime
+without publishing unless the resolved request explicitly asks to publish;
+the preview/publish regression checks and browser smoke passed.
 These checks do not establish a successful signed-in Agent build, a complete
 spoken Bengali conversation, full MCP provider authorization, or a green full
 test suite.
 
-The latest full test run on 15 Dec 2026 reported 1,770 passing and 130 failing
-tests out of 1,900 across 28 test files. Failures include Firebase-era
+The latest full test run on 15 Dec 2026 reported 1,772 passing and 129 failing
+tests out of 1,901 across 27 test files. Failures include Firebase-era
 auth mocks, retired model-routing assumptions, old domain expectations, and
 provider cases that still need independent triage. See
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) for the current

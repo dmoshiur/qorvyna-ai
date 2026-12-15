@@ -23,6 +23,7 @@ const FIRESTORE_PROVIDER = read("src/lib/deploy/firestore-provider.ts");
 const POPUP = read("src/components/build/deploy-card.tsx");
 const PANEL = read("src/components/build/deployment-panel.tsx");
 const BUILD_ROUTE = read("src/app/api/build/route.ts");
+const BUILD_PIPELINE = read("src/lib/server/build.ts");
 
 describe("chat routes build requests through the real pipeline", () => {
   it("classifies intent before asking the model", () => {
@@ -40,7 +41,7 @@ describe("chat routes build requests through the real pipeline", () => {
     expect(BUILD_ROUTE).toContain('bearer.split(".").length === 3');
     expect(read("src/lib/server/build.ts")).toContain("classifyAgentOutput(raw, calls)");
     expect(read("src/lib/server/build.ts")).toContain("agentGenerationIncomplete(raw)");
-    expect(read("src/lib/server/build.ts")).toContain("formatProjectFilesForContext(before, input.prompt)");
+    expect(read("src/lib/server/build.ts")).toContain("formatProjectFilesForContext(before, input.prompt,");
     expect(read("src/lib/server/build.ts")).toContain("withheldExistingPaths.has(file.path.toLowerCase())");
     expect(read("src/lib/server/build.ts")).toContain("shouldWithholdProjectFile(file.path, file.content, \"utf8\")");
     expect(read("src/lib/server/build.ts")).toContain("No partial file was saved");
@@ -68,6 +69,12 @@ describe("chat routes build requests through the real pipeline", () => {
     expect(CHAT).not.toMatch(/published\s*=\s*true/);
     expect(CHAT).not.toMatch(/setPublished\(true\)/);
     expect(WORKSPACE).not.toMatch(/setPublished\(true\)/);
+  });
+
+  it("never publishes a locally hosted website unless publish was explicitly requested", () => {
+    expect(BUILD_PIPELINE).toContain("if (input.actions.publish) {");
+    expect(BUILD_PIPELINE).not.toContain("if (input.actions.publish || localWebsite)");
+    expect(BUILD_PIPELINE).toContain("Detecting a website determines which runtime builds it; it is not");
   });
 });
 

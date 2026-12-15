@@ -1071,7 +1071,10 @@ export async function runBuildPipeline(input: BuildPipelineInput): Promise<Build
       await begin("validate", "Checking the running project endpoint.");
       run = completeStage(run, "validate", now(), "HTTP health check passed inside the isolated local runtime.");
       await emit("validate");
-      if (input.actions.publish || localWebsite) {
+      // Detecting a website determines which runtime builds it; it is not
+      // consent to make the project public. Publish only when the request's
+      // resolved actions explicitly ask for publishing.
+      if (input.actions.publish) {
         await begin("publish", "Registering the website behind its branded public QORVYNA hostname.");
         const published = await publishLocalProject(d, user, {
           projectId, runId, title: String(projectRecord.title ?? input.prompt.slice(0, 80) ?? "Website"),
