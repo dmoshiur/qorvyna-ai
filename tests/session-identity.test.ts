@@ -12,7 +12,7 @@ vi.mock("@/lib/firebase/admin", () => ({
   adminConfigured: () => true,
 }));
 vi.mock("@/lib/server/supabase-auth", () => ({ getAuthUser: mocks.getAuthUser }));
-import { getSessionUser } from "@/lib/firebase/session";
+import { createSessionCookie, getSessionUser, verifySession } from "@/lib/firebase/session";
 
 const TOKEN = `header.${Buffer.from(JSON.stringify({ exp: 4_000_000_000, app_metadata: { providers: ["google"] } })).toString("base64url")}.signature`;
 
@@ -42,5 +42,24 @@ describe("explicit authentication identity", () => {
     expect((await getSessionUser())?.uid).toBe("native-user");
     expect(mocks.getAuthUser).toHaveBeenCalledWith(TOKEN);
     expect(mocks.cookies).not.toHaveBeenCalled();
+  });
+});
+
+describe("confirmed-email session verification", () => {
+  const emailToken = `header.${Buffer.from(JSON.stringify({ exp: 4_000_000_000, app_metadata: { providers: ["email"] } })).toString("base64url")}.signature`;
+
+  it("uses Supabase Auth confirmation instead of requiring a Firebase-only JWT claim", async () => {
+    mocks.getAuthUser.mockResolvedValue({
+      id: "email-user", email: "verified@example.com", email_confirmed_at: "2026-12-15T00:00:00Z",
+      app_metadata: { providers: ["email"] },
+    });
+    await expect(createSessionCookie(emailToken)).resolves.toBe(emailToken);
+    await expect(verifySession(emailToken)).resolves.toMatchObject({ uid: "email-user", emailVerified: true });
+  });
+
+  it("still rejects email-provider accounts that have not been confirmed", async () => {
+    mocks.getAuthUser.mockResolvedValue({ id: "pending-user", email: "pending@example.com", app_metadata: { providers: ["email"] } });
+    await expect(createSessionCookie(emailToken)).rejects.toThrow("EMAIL_VERIFICATION_REQUIRED");
+    await expect(verifySession(emailToken)).rejects.toThrow("EMAIL_VERIFICATION_REQUIRED");
   });
 });

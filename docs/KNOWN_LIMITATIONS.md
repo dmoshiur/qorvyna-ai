@@ -1,8 +1,8 @@
 # QORVYNA — verified status and limitations
 
 Core live release checks: 14 Dec 2026; v9 AgentOps docs/UI update, v10 voice
-routing fix, v11 explicit-publish guard, and v12 public-doc update/health check:
-15 Dec 2026; full-suite rerun on v12: 15 Dec 2026. This file
+routing fix, v11 explicit-publish guard, v12 public-doc update/health check,
+and v13 confirmed-email session fix: 15 Dec 2026. This file
 distinguishes live checks from source-level capabilities. A health response or
 a passing mock test is not end-to-end proof.
 
@@ -30,18 +30,25 @@ a passing mock test is not end-to-end proof.
 - On 15 Dec, `paper.thamjj13.top` and its HTML, actual CSS, JavaScript and hero
   image returned HTTP 200. This verifies the existing site, not a new signed-in
   Agent Builder run.
+- On v13, the login page served the v13 build ID from both the local release and
+  `https://qorvyna.online`. Public `/api/ping` and `/api/health` returned HTTP
+  200; database, auth and Agent AI reported reachable/online. Confirmed-email
+  Supabase users can now mint sessions using the Auth user confirmation record,
+  while unconfirmed email-provider users remain blocked. Focused session tests
+  passed 6/6.
 - Local Whisper, Piper and Ollama health endpoints returned HTTP 200.
 - TypeScript, the isolated Next.js production build and 38 focused tests passed
-  in the release check. In the 15 Dec follow-up, 125 focused auth/session,
+  in the release check. In the 15 Dec follow-up, 127 focused auth/session,
   message-action, mirror, provider-routing, sandbox, role and live-voice UI checks passed;
   TypeScript also passed after the routing and sandbox fallback fixes.
 
 ## Release blockers and partial areas
 
-- The full test suite is not green: 57 failures across 18 files, with 1,844
-  passing tests out of 1,901 (v12 follow-up, 15 Dec 2026). The admin-role test
+- The full test suite is not green: 56 failures across 17 test files, with 1,847
+  passing tests out of 1,903 (v13 follow-up, 15 Dec 2026). The admin-role test
   adapters were updated after the first full run; the focused role suites now
-  pass 30/30, and the current Gemini Live UI lifecycle checks pass 4/4. Remaining
+  pass 30/30, the Gemini Live UI lifecycle checks pass 4/4, and the confirmed-
+  email session checks pass 6/6. Remaining
   failures include auth/role and UI cases, historical model-routing expectations, old
   domain assumptions, and email/deployment behavior still needing independent
   triage. The Windows sandbox fixture and its allowlisted fallback now pass.

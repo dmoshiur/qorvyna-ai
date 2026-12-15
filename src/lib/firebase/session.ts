@@ -26,7 +26,13 @@ function decode(token: string): TokenClaims & Record<string, unknown> {
 export async function createSessionCookie(accessToken: string): Promise<string> {
   const user = await getAuthUser(accessToken);
   const claims = decode(accessToken);
-  if (requiresVerifiedEmail({ ...claims, app_metadata: user.app_metadata })) throw new Error("EMAIL_VERIFICATION_REQUIRED");
+  // Supabase access tokens do not consistently carry Firebase's
+  // `email_verified` claim. Use the authenticated Auth user record as the
+  // source of truth, or already-confirmed email accounts cannot mint sessions.
+  const emailVerified = Boolean(user.email_confirmed_at || user.confirmed_at);
+  if (requiresVerifiedEmail({ ...claims, email_verified: emailVerified, app_metadata: user.app_metadata })) {
+    throw new Error("EMAIL_VERIFICATION_REQUIRED");
+  }
   return accessToken;
 }
 
@@ -34,7 +40,10 @@ export async function verifySession(token: string): Promise<SessionUser> {
   const claims = decode(token);
   if (typeof claims.exp === "number" && claims.exp * 1000 <= Date.now()) throw new Error("SESSION_EXPIRED");
   const user = await getAuthUser(token);
-  if (requiresVerifiedEmail({ ...claims, app_metadata: user.app_metadata })) throw new Error("EMAIL_VERIFICATION_REQUIRED");
+  const emailVerified = Boolean(user.email_confirmed_at || user.confirmed_at);
+  if (requiresVerifiedEmail({ ...claims, email_verified: emailVerified, app_metadata: user.app_metadata })) {
+    throw new Error("EMAIL_VERIFICATION_REQUIRED");
+  }
   return { uid: user.id, email: user.email ?? null, emailVerified: Boolean(user.email_confirmed_at || user.confirmed_at) };
 }
 

@@ -94,6 +94,12 @@ export async function POST(req: NextRequest) {
     res.cookies.set(SESSION_COOKIE, cookie, sessionCookieOptions(req));
     return res;
   } catch (err) {
+    if (err instanceof Error && err.message === "EMAIL_VERIFICATION_REQUIRED") {
+      return noStoreJson(
+        { error: { code: "EMAIL_VERIFICATION_REQUIRED", message: "Verify your email before signing in." } },
+        403,
+      );
+    }
     // Admin SDK needs the service account; the browser has already signed in,
     // so this is a deployment problem, not a user error.
     console.error("[QORVYNA] session cookie mint failed", err);
