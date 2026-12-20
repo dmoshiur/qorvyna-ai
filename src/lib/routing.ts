@@ -95,18 +95,28 @@ export function isAuthPage(path: string): boolean {
  * Profile details are edited in Settings — never forced as a first-login wizard.
  */
 export function postAuthDestination(next?: string | null): string {
+  if (typeof next !== "string") return "/chat";
+  const destination = next.trim();
   if (
-    typeof next === "string" &&
-    next.startsWith("/") &&
-    !next.startsWith("//") &&
-    !next.startsWith("/login") &&
-    !next.startsWith("/register") &&
-    next !== "/onboarding" &&
-    !next.startsWith("/onboarding/")
-  ) {
-    return next;
+    !destination.startsWith("/") ||
+    destination.startsWith("//") ||
+    destination.includes("\\") ||
+    /[\u0000-\u001f]/.test(destination)
+  ) return "/chat";
+
+  try {
+    const parsed = new URL(destination, "https://qorvyna.invalid");
+    if (parsed.origin !== "https://qorvyna.invalid") return "/chat";
+    const decodedPath = decodeURIComponent(parsed.pathname);
+    if (decodedPath.startsWith("/login") || decodedPath.startsWith("/register") || decodedPath === "/onboarding" || decodedPath.startsWith("/onboarding/")) return "/chat";
+    // Placeholder-only path segments such as `/$` do not map to QORVYNA
+    // routes; treating them as a return destination traps signed-in users on a 404.
+    if (decodedPath.split("/").some((segment) => segment === "$")) return "/chat";
+  } catch {
+    return "/chat";
   }
-  return "/chat";
+
+  return destination;
 }
 
 export function internalLocation(pathname: string, search?: Record<string, string>): string {

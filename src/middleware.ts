@@ -73,6 +73,9 @@ function localRewrite(request: NextRequest, pathname: string): NextResponse {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  let decodedPathname = pathname;
+  try { decodedPathname = decodeURIComponent(pathname); } catch { /* Keep the encoded path for normal routing. */ }
+  if (decodedPathname === "/$") return bounce(request, "/");
   const projectDomain = (process.env.QORVYNA_PROJECTS_DOMAIN?.trim() || "thamjj13.top").toLowerCase();
   const normalizeHost = (value: string | null | undefined) =>
     (value ?? "").split(",")[0].trim().split(":")[0].toLowerCase().replace(/\.$/, "");
