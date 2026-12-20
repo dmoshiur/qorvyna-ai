@@ -6,7 +6,7 @@ import { siteOrigin } from "@/lib/seo";
 // QORVYNA sitemap — served by Next.js at /sitemap.xml.
 //
 // Lists every page a search engine should index:
-//   • the homepage and the public help / legal pages
+//   • the homepage and public product, pricing, help, and legal pages
 //   • the authentication entry points (login, registration, password recovery)
 //   • the complete documentation set (/docs/…)
 //   • the published cyber-safety courses (/courses/…)
@@ -58,8 +58,13 @@ const SCAM_SLUGS = [
 ];
 
 const STATIC_ENTRIES: Entry[] = [
-  // Home + account entry points.
+  // Marketing pages + account entry points.
   { path: "/", priority: 1.0, changeFrequency: "daily" },
+  { path: "/features", priority: 0.9, changeFrequency: "monthly" },
+  { path: "/agents", priority: 0.9, changeFrequency: "monthly" },
+  { path: "/solutions", priority: 0.8, changeFrequency: "monthly" },
+  { path: "/pricing", priority: 0.9, changeFrequency: "weekly" },
+  { path: "/trust", priority: 0.7, changeFrequency: "monthly" },
   { path: "/register", priority: 0.9, changeFrequency: "monthly" },
   { path: "/login", priority: 0.8, changeFrequency: "monthly" },
   { path: "/forgot-password", priority: 0.3, changeFrequency: "yearly" },

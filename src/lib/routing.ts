@@ -4,6 +4,14 @@
 /** Routes anyone may hit without a session cookie. `/` is exact-only. */
 export const PUBLIC_PATHS = [
   "/",
+  "/pay",
+  // Public marketing routes share the product navigation and contain no
+  // account data. The signed-in settings route remains `/security`.
+  "/features",
+  "/agents",
+  "/solutions",
+  "/pricing",
+  "/trust",
   // The Tauri shell mount point. It is a client-rendered application that
   // performs its own authentication gate (src/native/native-app.tsx) — the
   // server never renders account data here, so it can be served without a
@@ -33,7 +41,7 @@ export const PUBLIC_PATHS = [
   "/offline",
   "/api/health",
   "/api/ping",
-  // Session minting is the bridge between Firebase's client sign-in and our
+  // Session minting is the bridge between the browser's Supabase sign-in and our
   // server session cookie. It authenticates the supplied Firebase ID token
   // itself and enforces same-origin CSRF checks; middleware must not redirect
   // this JSON request to the login page before the route can validate it.
@@ -43,10 +51,6 @@ export const PUBLIC_PATHS = [
   "/api/auth/clear-session",
   "/api/ai",
   "/s",
-  // Firebase's auth helper. Public by design: it is the page Google sends the
-  // browser to before any session exists. Served by the reverse proxy in
-  // src/app/__/auth (only when authDomain is a custom hostname).
-  "/__/auth",
 ] as const;
 
 /** Auth screens — signed-in visitors are bounced to /chat. */

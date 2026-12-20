@@ -8,7 +8,9 @@
 // =============================================================================
 
 export const PRODUCTION_ORIGIN = "https://qorvyna.online";
-export const PRODUCTION_CHAT_URL = "https://qorvyna.online/chat";
+export const PRODUCTION_CHAT_ORIGIN = "https://chat.qorvyna.online";
+export const PRODUCTION_PAY_ORIGIN = "https://pay.qorvyna.online";
+export const PRODUCTION_CHAT_URL = `${PRODUCTION_CHAT_ORIGIN}/chat`;
 
 function isLocalOrPrivateHostname(input: string): boolean {
   const withoutBrackets = input.toLowerCase().replace("[", "").replace("]", "");
@@ -46,8 +48,31 @@ export function siteOrigin(): string {
   }
 }
 
+function configuredSubdomainOrigin(envName: string, fallback: string): string {
+  const candidate = (process.env[envName] ?? "").trim();
+  try {
+    const url = new URL(candidate || fallback);
+    const protocolAllowed = url.protocol === "https:" || (process.env.NODE_ENV !== "production" && url.protocol === "http:");
+    const host = url.hostname.toLowerCase();
+    const valid = protocolAllowed && !url.username && !url.password && !url.search && !url.hash && host.length > 0 && !isLocalOrPrivateHostname(host);
+    return valid ? url.origin : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Authoritative public origin for the QORVYNA AI chat workspace. */
+export function chatOrigin(): string {
+  return configuredSubdomainOrigin("NEXT_PUBLIC_CHAT_APP_URL", PRODUCTION_CHAT_ORIGIN);
+}
+
+/** Authoritative public origin for the payment portal. */
+export function payOrigin(): string {
+  return configuredSubdomainOrigin("NEXT_PUBLIC_PAY_APP_URL", PRODUCTION_PAY_ORIGIN);
+}
+
 /** Authoritative public URL for the QORVYNA AI chat workspace (`/chat`). */
 export function chatOriginUrl(): string {
-  return `${siteOrigin()}/chat`;
+  return `${chatOrigin()}/chat`;
 }
 
