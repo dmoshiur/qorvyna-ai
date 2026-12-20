@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import {
   Activity,
   ArrowRight,
@@ -41,8 +42,7 @@ export function PublicSiteFrame({ current, children }: { current: MarketingPageK
       <header className={styles.header}>
         <div className={styles.nav}>
           <Link href="/" className={styles.wordmark} aria-label="QORVYNA home">
-            <span className={styles.brandIcon} aria-hidden="true">Q</span>
-            <span>QORVYNA</span>
+            <Image className={styles.brandLogo} src="/brand/qorvyna-horizontal-light.svg" alt="" width={162} height={33} priority />
           </Link>
           <nav className={styles.desktopNav} aria-label="Main navigation">
             {navigation.map((item) => (
@@ -78,7 +78,7 @@ export function PublicSiteFrame({ current, children }: { current: MarketingPageK
         <div className={styles.footerTop}>
           <div className={styles.footerBrand}>
             <Link href="/" className={styles.wordmark}>
-              <span className={styles.brandIcon} aria-hidden="true">Q</span><span>QORVYNA</span>
+              <Image className={styles.brandLogo} src="/brand/qorvyna-horizontal-light.svg" alt="QORVYNA" width={162} height={33} />
             </Link>
             <p>One workspace for AI, agents, projects, and the work around them.</p>
           </div>

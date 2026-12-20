@@ -29,8 +29,8 @@
 
 .header { position: sticky; z-index: 40; top: 0; border-bottom: 1px solid rgb(17 30 60 / 8%); background: rgb(248 249 252 / 90%); backdrop-filter: blur(18px); }
 .nav { width: min(1240px, calc(100% - 48px)); min-height: 76px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 26px; }
-.wordmark { display: inline-flex; align-items: center; gap: 10px; color: var(--ink) !important; font-size: 17px; font-weight: 750; letter-spacing: .14em; white-space: nowrap; }
-.brandIcon { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 11px; background: linear-gradient(145deg, #4cd9f3, #3767ec 58%, #7957dd); color: white; font-size: 18px; font-weight: 800; letter-spacing: -.1em; box-shadow: 0 8px 20px rgb(38 86 223 / 22%); }
+.wordmark { display: inline-flex; align-items: center; color: var(--ink) !important; white-space: nowrap; }
+.brandLogo { width: 162px; height: 33px; display: block; object-fit: contain; }
 .desktopNav { display: flex; align-items: center; gap: clamp(18px, 2.3vw, 32px); color: #56627a; font-size: 13px; font-weight: 560; }
 .desktopNav a { position: relative; padding-block: 8px; transition: color .18s ease; }
 .desktopNav a::after { position: absolute; right: 0; bottom: 2px; left: 0; height: 2px; transform: scaleX(0); transform-origin: left; border-radius: 2px; background: var(--blue); content: ""; transition: transform .2s ease; }
@@ -266,7 +266,7 @@
 }
 @media (max-width: 390px) {
   .nav, .homeHeroInner, .principles, .section, .pricingSection, .calloutWrap, .capabilityStrip { width: min(100% - 28px, 620px); }
-  .wordmark { font-size: 15px; }.heroCopy h1 { font-size: 42px; }.heroActions { align-items: flex-start; flex-direction: column; }.visual { min-height: 355px; }.windowBar { padding-inline: 11px; }.workspaceHeading { gap: 8px; }.runStatus { padding: 4px 6px; }.stepTime { font-size: 6px; }.previewFooter { font-size: 8px; }.floatCard { gap: 6px; }.floatBottom { right: -7px; }
+  .brandLogo { width: 152px; height: 31px; }.heroCopy h1 { font-size: 42px; }.heroActions { align-items: flex-start; flex-direction: column; }.visual { min-height: 355px; }.windowBar { padding-inline: 11px; }.workspaceHeading { gap: 8px; }.runStatus { padding: 4px 6px; }.stepTime { font-size: 6px; }.previewFooter { font-size: 8px; }.floatCard { gap: 6px; }.floatBottom { right: -7px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .site *, .site *::before, .site *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
